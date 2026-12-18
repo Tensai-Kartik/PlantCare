@@ -6,7 +6,7 @@ This document presents the verified dataset statistics, validation-only hyperpar
 
 ## 1–3. Dataset & Class Summary (`v3.4`)
 
-Verified via [`ml/dataset/dataset_metadata.json`](../ml/dataset/dataset_metadata.json), [`ml/dataset/source_manifest.json`](../ml/dataset/source_manifest.json), [`DATASET_EXPANSION_REPORT.md`](DATASET_EXPANSION_REPORT.md), and [`FINAL_READINESS_REPORT.md`](../FINAL_READINESS_REPORT.md):
+Verified via [`ml/dataset/dataset_metadata.json`](../ml/dataset/dataset_metadata.json), [`ml/dataset/source_manifest.json`](../ml/dataset/source_manifest.json), and [`DATASET_EXPANSION_REPORT.md`](DATASET_EXPANSION_REPORT.md):
 
 | Metric | Verified Value | Details |
 | :--- | :--- | :--- |

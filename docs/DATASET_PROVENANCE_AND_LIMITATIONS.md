@@ -22,7 +22,7 @@ Forensic inspection of the legacy `840`-image `ml/dataset/processed/` splits (`5
 
 ## 2. `v3.2` → `v3.3` Remediation: Field-Balanced Expansion & Scientific Validation
 
-Following the `v3.1` audit (`2,054` images; [`AUDIT_REPORT.md`](../AUDIT_REPORT.md)), the `v3.2` expansion and `v3.3` scientific validation (detailed in [`FINAL_READINESS_REPORT.md`](../FINAL_READINESS_REPORT.md)) resolved three remaining dataset and evaluation gaps:
+Following the `v3.1` audit (`2,054` images), the `v3.2` expansion and `v3.3` scientific validation (summarized in [`MODEL_EVALUATION_SUMMARY.md`](MODEL_EVALUATION_SUMMARY.md)) resolved three remaining dataset and evaluation gaps:
 
 1. **`IMG_xxxx` Cross-Split Investigation & Studio Shoot Grouping (`v3.2`)**:
    - Auditing generic `IMG_xxxx` filename prefixes across splits confirmed that most PlantDoc `IMG_`/`img_` matches were unrelated web photographs (`IMG_1762` vs `IMG_1841`, `img_0389` vs `IMG_4534`, `IMG_1526` vs `IMG_5368`), **except one studio sequence (`IMG_0014` / `IMG_0019` / `IMG_0020` / `IMG_0022`)**: visual inspection proved `potato_late_blight/pd_0023.jpg` (`IMG_0019`) and `potato_early_blight/pd_0048.jpg` (`IMG_0020`) were opposite sides of the same physical leaf, and `pd_0047.jpg` (`IMG_0014`) / `pd_0049.jpg` (`IMG_0022`) were opposite views of the companion potato leaf.

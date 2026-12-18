@@ -22,7 +22,7 @@
 PlantCare is an end-to-end plant leaf screening application covering **21 botanical conditions** (**15 diseases + 6 healthy classes**) across **6 crops** (Apple, Corn, Grape, Bell Pepper, Potato, and Tomato). It pairs PyTorch image classification (`EfficientNet-B0` primary, `MobileNetV3-Small` lightweight, plus registered `ResNet-18`) with heuristic uncertainty categorization, Grad-CAM visual heatmaps, a local 21-condition pathology database (`backend/data/diseases.json`), and optional Google Gemini multimodal explanation synthesis.
 
 > [!NOTE]
-> **Dataset & Retraining Update (`v3.4`):** Starting from `v3.3`, auditing `train`/`val` for the weakest classes uncovered `17` additional defects (`2` `train`↔`val` same-leaf leaks in `pepper_bell_bacterial_spot` and `15` wrong-host/wrong-disease/text-overlay/diagram files; `0` in `test`). Clean **`v3.4`** (`2,009` real images = `1,804` field [`89.8%`] + `205` lab [`10.2%`] across `1,988` source groups; `1,405` train / `303` val / `301` untouched frozen `v3.3` test) was used to retrain both models from scratch (`RandomResizedCrop` + `inv_sqrt` class weights + `label_smoothing=0.05`, validation-selected only). **`EfficientNet-B0` (`v2.2.0`)** reached `70.76%` test accuracy, cut calibrated ECE nearly in half (`8.35% → 4.16%`), and lifted weakest-5 mean F1 by `+0.0449`. See [`MODEL_COMPARISON_FINAL.md`](MODEL_COMPARISON_FINAL.md), [`FINAL_READINESS_REPORT.md`](FINAL_READINESS_REPORT.md), [`docs/MODEL_EVALUATION_SUMMARY.md`](docs/MODEL_EVALUATION_SUMMARY.md), [`docs/DATASET_EXPANSION_REPORT.md`](docs/DATASET_EXPANSION_REPORT.md), and [`AUDIT_REPORT.md`](AUDIT_REPORT.md).
+> **Dataset & Retraining Update (`v3.4`):** Starting from `v3.3`, auditing `train`/`val` for the weakest classes uncovered `17` additional defects (`2` `train`↔`val` same-leaf leaks in `pepper_bell_bacterial_spot` and `15` wrong-host/wrong-disease/text-overlay/diagram files; `0` in `test`). Clean **`v3.4`** (`2,009` real images = `1,804` field [`89.8%`] + `205` lab [`10.2%`] across `1,988` source groups; `1,405` train / `303` val / `301` untouched frozen `v3.3` test) was used to retrain both models from scratch (`RandomResizedCrop` + `inv_sqrt` class weights + `label_smoothing=0.05`, validation-selected only). **`EfficientNet-B0` (`v2.2.0`)** reached `70.76%` test accuracy, cut calibrated ECE nearly in half (`8.35% → 4.16%`), and lifted weakest-5 mean F1 by `+0.0449`. See [`docs/MODEL_EVALUATION_SUMMARY.md`](docs/MODEL_EVALUATION_SUMMARY.md), [`docs/DATASET_EXPANSION_REPORT.md`](docs/DATASET_EXPANSION_REPORT.md), and [`docs/DATASET_PROVENANCE_AND_LIMITATIONS.md`](docs/DATASET_PROVENANCE_AND_LIMITATIONS.md).
 
 ---
 
@@ -101,7 +101,7 @@ Non-plant guardrail claims are scoped strictly to what has been tested in the re
 
 ## 🧪 Dataset, Model Benchmarks & Calibration
 
-> **Full Reports:** Complete readiness findings, dataset source tables, 21-class precision/recall/F1 metrics, reliability bins, and full 21×21 confusion matrices are in [`FINAL_READINESS_REPORT.md`](FINAL_READINESS_REPORT.md), [`docs/MODEL_EVALUATION_SUMMARY.md`](docs/MODEL_EVALUATION_SUMMARY.md), [`docs/DATASET_EXPANSION_REPORT.md`](docs/DATASET_EXPANSION_REPORT.md), and [`AUDIT_REPORT.md`](AUDIT_REPORT.md).
+> **Full Reports:** Dataset source tables, 21-class precision/recall/F1 metrics, reliability bins, and full 21×21 confusion matrices are in [`docs/MODEL_EVALUATION_SUMMARY.md`](docs/MODEL_EVALUATION_SUMMARY.md), [`docs/DATASET_EXPANSION_REPORT.md`](docs/DATASET_EXPANSION_REPORT.md), and [`docs/DATASET_PROVENANCE_AND_LIMITATIONS.md`](docs/DATASET_PROVENANCE_AND_LIMITATIONS.md).
 
 ### 1. Dataset Provenance & Source-Grouped Split Summary (`v3.4`)
 | Partition | Count | Share | Per-Class Range | Verified Composition & Leakage Checks |
@@ -223,9 +223,6 @@ PlantCare/
 │   ├── outputs/                           # Evaluation, calibration, robustness & threshold JSONs
 │   └── scripts/                           # prepare_data.py, train.py, evaluate.py, calibrate.py, export_model.py, etc.
 ├── render.yaml                            # Render backend deployment blueprint
-├── AUDIT_REPORT.md                        # Independent v3.1 audit report
-├── FINAL_READINESS_REPORT.md              # Final v3.4 retraining, validation & integration report
-├── MODEL_COMPARISON_FINAL.md              # Comparative v3.2 vs v3.4 latency, F1 & calibration audit
 └── README.md
 ```
 
@@ -295,11 +292,11 @@ Routes are mounted under `/api` (and also at root so `/health` works directly fo
 ### Production Release Checklist (`v2.2.0` / Dataset `v3.4`)
 - **Pinned Production Artifacts**:
   - **Default Model**: `efficientnet_b0` (`v2.2.0`, dataset `v3.4`, `backend/model_weights/efficientnet_b0.pth` matching `ml/models/efficientnet_b0_best.pth`, `T=1.153`, `70.76%` test accuracy, `4.16%` calibrated ECE).
-  - **Preserved Candidate**: `MobileNetV3-Small v3.2` preserved in [`ml/models/candidates/mobilenet_v3_small_v32.pth`](ml/models/candidates/mobilenet_v3_small_v32.pth) (`65.78%` test accuracy, `T=1.520`); live runtime comparison slot uses `mobilenet_v3_small` `v2.2.0` (`63.12%` test accuracy, `T=1.113`). See [MODEL_COMPARISON_FINAL.md](MODEL_COMPARISON_FINAL.md).
+  - **Preserved Candidate**: `MobileNetV3-Small v3.2` preserved in [`ml/models/candidates/mobilenet_v3_small_v32.pth`](ml/models/candidates/mobilenet_v3_small_v32.pth) (`65.78%` test accuracy, `T=1.520`); live runtime comparison slot uses `mobilenet_v3_small` `v2.2.0` (`63.12%` test accuracy, `T=1.113`). See [`docs/MODEL_EVALUATION_SUMMARY.md`](docs/MODEL_EVALUATION_SUMMARY.md).
 - **Pre-Deploy Gates (Local Verified)**:
   1. `cd backend && python test_backend.py` (default config) and API lifecycle/concurrency checks.
   2. `cd frontend && npm run build` (`tsc -b && vite build`).
-  3. Cross-check weight SHA/tensor parity and markdown links (`MODEL_EVALUATION_SUMMARY.md`, `FINAL_READINESS_REPORT.md`).
+  3. Cross-check weight SHA/tensor parity and markdown links ([`docs/MODEL_EVALUATION_SUMMARY.md`](docs/MODEL_EVALUATION_SUMMARY.md)).
 - **Post-Deploy Smoke Tests**:
   1. `GET /api/health` returns `status="healthy"`, `default_model="efficientnet_b0"`, `calibration_enabled=true`.
   2. `GET /api/models` lists `efficientnet_b0` (`version="2.2.0"`, `dataset_version="3.4"`, `temperature=1.153`) as default.
