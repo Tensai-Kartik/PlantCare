@@ -149,6 +149,8 @@ export interface ModelMetadata {
   accuracy?: number;
   weighted_f1?: number;
   latency_ms?: number;
+  latency_median_ms?: number;
+  latency_p95_ms?: number;
   is_default: boolean;
 }
 

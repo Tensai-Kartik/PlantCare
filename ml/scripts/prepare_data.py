@@ -1,21 +1,24 @@
 """
-Dataset Preparation, Splitting & Data Integrity Script for PlantCare
+Dataset Preparation, Source-Image Grouping & Leak-Free Splitting Script for PlantCare
 Handles:
-1. Dataset discovery and realistic sample synthesis across 21 crop disease classes
-2. Perceptual Hashing (dHash) duplicate & near-duplicate detection to ensure 0% data leakage
-3. Stratified Train / Val / Test splitting (70% / 15% / 15%)
-4. Dataset integrity verification and metadata documentation
+1. Loading verified real images from ml/dataset/raw/ and source_manifest.json
+2. Exact SHA-256 deduplication and perceptual-hash (dHash) near-duplicate grouping
+3. Source-image grouped stratified Train / Val / Test splitting (70% / 15% / 15%)
+   so related images (same physical leaf or near-identical variants) never cross splits
+4. Cross-split leakage verification and dataset metadata generation
 """
 
-import os
-import shutil
-import random
+import hashlib
 import json
+import random
+import shutil
+from collections import defaultdict
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageFilter
-import numpy as np
+from typing import Dict, List, Tuple
 
-# Seed for reproducibility
+import numpy as np
+from PIL import Image
+
 SEED = 42
 random.seed(SEED)
 np.random.seed(SEED)
@@ -24,6 +27,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DATASET_DIR = PROJECT_ROOT / "dataset"
 RAW_DIR = DATASET_DIR / "raw"
 PROCESSED_DIR = DATASET_DIR / "processed"
+MANIFEST_PATH = DATASET_DIR / "source_manifest.json"
 
 SUPPORTED_CLASSES = [
     "apple_black_rot",
@@ -46,187 +50,154 @@ SUPPORTED_CLASSES = [
     "tomato_healthy",
     "tomato_late_blight",
     "tomato_septoria_leaf_spot",
-    "tomato_yellow_leaf_curl_virus"
+    "tomato_yellow_leaf_curl_virus",
 ]
 
+IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
+
+
 def compute_dhash(image: Image.Image, hash_size: int = 8) -> int:
-    """
-    Computes difference hash (dHash) for perceptual similarity comparison.
-    """
-    # Resize to (hash_size + 1, hash_size) in grayscale
+    """Computes 64-bit difference hash (dHash) for perceptual similarity."""
     resized = image.convert("L").resize((hash_size + 1, hash_size), Image.Resampling.LANCZOS)
     pixels = np.array(resized)
-    # Compare adjacent horizontal pixels
     difference = pixels[:, 1:] > pixels[:, :-1]
-    # Convert binary matrix to 64-bit integer
     decimal_val = 0
     for idx, val in enumerate(difference.flatten()):
         if val:
-            decimal_val += 2 ** idx
+            decimal_val |= (1 << idx)
     return decimal_val
 
+
 def hamming_distance(hash1: int, hash2: int) -> int:
-    """Calculates bit difference between two perceptual hashes."""
-    x = hash1 ^ hash2
-    return bin(x).count("1")
+    """Calculates bit difference between two 64-bit perceptual hashes."""
+    return (hash1 ^ hash2).bit_count()
 
-def generate_realistic_leaf_image(class_name: str, index: int, size: tuple = (256, 256)) -> Image.Image:
+
+def compute_orientation_dhashes(image: Image.Image) -> List[int]:
+    """Computes dHashes across original, horizontal flip, and 90/180/270 rotations."""
+    rgb = image.convert("RGB")
+    return [
+        compute_dhash(rgb),
+        compute_dhash(rgb.transpose(Image.Transpose.FLIP_LEFT_RIGHT)),
+        compute_dhash(rgb.transpose(Image.Transpose.FLIP_TOP_BOTTOM)),
+        compute_dhash(rgb.rotate(90)),
+        compute_dhash(rgb.rotate(180)),
+        compute_dhash(rgb.rotate(270)),
+    ]
+
+
+def load_source_groups() -> Dict[Tuple[str, str], Dict]:
+    """Loads source_manifest.json if present for explicit source-leaf grouping and attribution."""
+    if not MANIFEST_PATH.exists():
+        return {}
+    data = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+    return {(item["class"], item["filename"]): item for item in data.get("images", [])}
+
+
+def build_class_source_groups(
+    class_name: str,
+    image_paths: List[Path],
+    manifest_map: Dict[Tuple[str, str], Dict],
+    dhash_group_threshold: int = 10,
+) -> Tuple[List[List[Path]], int]:
     """
-    Generates a realistic, textured synthetic leaf image for the specified
-    plant disease category with lesion patterns, veins, and color gradients.
+    Deduplicates exact SHA-256 copies and clusters related images into source groups
+    using explicit source_group IDs plus orientation-invariant dHash proximity.
     """
-    w, h = size
-    bg_arr = np.random.randint(235, 245, (h, w, 3), dtype=np.uint8)
-    img = Image.fromarray(bg_arr)
-    draw = ImageDraw.Draw(img)
+    seen_sha = set()
+    unique_paths: List[Path] = []
+    exact_dups_removed = 0
 
-    if "apple" in class_name:
-        base_color = (46, 125, 50)
-        leaf_shape = "oval"
-    elif "corn" in class_name:
-        base_color = (67, 160, 71)
-        leaf_shape = "elongated"
-    elif "grape" in class_name:
-        base_color = (56, 142, 60)
-        leaf_shape = "lobed"
-    elif "potato" in class_name:
-        base_color = (43, 114, 46)
-        leaf_shape = "compound"
-    elif "pepper" in class_name:
-        base_color = (76, 175, 80)
-        leaf_shape = "smooth_oval"
-    else:  # tomato
-        base_color = (50, 130, 52)
-        leaf_shape = "serrated"
+    for p in image_paths:
+        sha = hashlib.sha256(p.read_bytes()).hexdigest()
+        if sha in seen_sha:
+            exact_dups_removed += 1
+            continue
+        seen_sha.add(sha)
+        unique_paths.append(p)
 
-    cx, cy = w // 2, h // 2
-    r_x, r_y = int(w * 0.38), int(h * 0.42)
+    n = len(unique_paths)
+    parent = list(range(n))
 
-    leaf_mask = Image.new("L", size, 0)
-    mask_draw = ImageDraw.Draw(leaf_mask)
+    def find(x: int) -> int:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
 
-    if leaf_shape == "elongated":
-        mask_draw.ellipse([cx - int(r_x * 0.55), cy - r_y, cx + int(r_x * 0.55), cy + r_y], fill=255)
-    elif leaf_shape == "lobed":
-        mask_draw.ellipse([cx - r_x, cy - int(r_y * 0.85), cx + r_x, cy + int(r_y * 0.85)], fill=255)
-        mask_draw.ellipse([cx - int(r_x * 0.7), cy - r_y, cx + int(r_x * 0.7), cy + r_y], fill=255)
-    else:
-        mask_draw.ellipse([cx - r_x, cy - r_y, cx + r_x, cy + r_y], fill=255)
+    def union(a: int, b: int):
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[rb] = ra
 
-    leaf_np = np.zeros((h, w, 3), dtype=np.uint8)
-    for c in range(3):
-        noise = np.random.normal(0, 8, (h, w))
-        leaf_np[:, :, c] = np.clip(base_color[c] + noise, 0, 255).astype(np.uint8)
+    gid_first: Dict[str, int] = {}
+    base_hashes: List[int] = []
+    orient_hashes: List[List[int]] = []
 
-    leaf_img = Image.fromarray(leaf_np)
-    img.paste(leaf_img, (0, 0), mask=leaf_mask)
-    draw = ImageDraw.Draw(img)
-
-    vein_color = (int(base_color[0] * 1.3), int(base_color[1] * 1.2), int(base_color[2] * 0.9))
-    draw.line([(cx, cy - int(r_y * 0.85)), (cx, cy + int(r_y * 0.9))], fill=vein_color, width=3)
-    for i in range(-3, 4):
-        vy = cy + i * 22
-        draw.line([(cx, vy), (cx - int(r_x * 0.65), vy - 15)], fill=vein_color, width=2)
-        draw.line([(cx, vy), (cx + int(r_x * 0.65), vy - 15)], fill=vein_color, width=2)
-
-    is_healthy = "healthy" in class_name
-    if not is_healthy:
-        num_spots = random.randint(6, 16)
-        if "early_blight" in class_name:
-            for _ in range(num_spots):
-                sx = cx + random.randint(-int(r_x * 0.6), int(r_x * 0.6))
-                sy = cy + random.randint(-int(r_y * 0.6), int(r_y * 0.6))
-                sr = random.randint(12, 26)
-                draw.ellipse([sx - sr - 4, sy - sr - 4, sx + sr + 4, sy + sr + 4], fill=(185, 175, 45, 160))
-                draw.ellipse([sx - sr, sy - sr, sx + sr, sy + sr], fill=(70, 40, 20))
-                draw.ellipse([sx - int(sr*0.6), sy - int(sr*0.6), sx + int(sr*0.6), sy + int(sr*0.6)], fill=(110, 65, 30))
-                draw.ellipse([sx - int(sr*0.25), sy - int(sr*0.25), sx + int(sr*0.25), sy + int(sr*0.25)], fill=(50, 25, 10))
-        elif "late_blight" in class_name:
-            for _ in range(random.randint(4, 9)):
-                sx = cx + random.randint(-int(r_x * 0.7), int(r_x * 0.7))
-                sy = cy + random.randint(-int(r_y * 0.7), int(r_y * 0.7))
-                sr = random.randint(18, 38)
-                draw.ellipse([sx - sr - 6, sy - sr - 6, sx + sr + 6, sy + sr + 6], fill=(120, 130, 70))
-                draw.ellipse([sx - sr, sy - sr, sx + sr, sy + sr], fill=(45, 40, 35))
-        elif "rust" in class_name:
-            for _ in range(num_spots * 2):
-                sx = cx + random.randint(-int(r_x * 0.65), int(r_x * 0.65))
-                sy = cy + random.randint(-int(r_y * 0.65), int(r_y * 0.65))
-                sr = random.randint(4, 9)
-                draw.ellipse([sx - sr - 2, sy - sr - 2, sx + sr + 2, sy + sr + 2], fill=(220, 160, 20))
-                draw.ellipse([sx - sr, sy - sr, sx + sr, sy + sr], fill=(195, 80, 10))
-        elif "black_rot" in class_name or "black_measles" in class_name:
-            for _ in range(num_spots):
-                sx = cx + random.randint(-int(r_x * 0.6), int(r_x * 0.6))
-                sy = cy + random.randint(-int(r_y * 0.6), int(r_y * 0.6))
-                sr = random.randint(10, 22)
-                draw.ellipse([sx - sr - 4, sy - sr - 4, sx + sr + 4, sy + sr + 4], fill=(140, 70, 40))
-                draw.ellipse([sx - sr, sy - sr, sx + sr, sy + sr], fill=(30, 22, 20))
-        elif "bacterial_spot" in class_name or "septoria" in class_name:
-            for _ in range(num_spots * 3):
-                sx = cx + random.randint(-int(r_x * 0.7), int(r_x * 0.7))
-                sy = cy + random.randint(-int(r_y * 0.7), int(r_y * 0.7))
-                sr = random.randint(3, 7)
-                draw.ellipse([sx - sr - 2, sy - sr - 2, sx + sr + 2, sy + sr + 2], fill=(175, 165, 30))
-                draw.ellipse([sx - sr, sy - sr, sx + sr, sy + sr], fill=(40, 30, 25))
-        elif "yellow_leaf_curl" in class_name:
-            draw.arc([cx - r_x, cy - r_y, cx + r_x, cy + r_y], start=0, end=360, fill=(215, 200, 40), width=16)
+    for idx, p in enumerate(unique_paths):
+        meta = manifest_map.get((class_name, p.name), {})
+        gid = meta.get("source_group", f"{class_name}_{p.name}")
+        if gid in gid_first:
+            union(idx, gid_first[gid])
         else:
-            for _ in range(num_spots):
-                sx = cx + random.randint(-int(r_x * 0.6), int(r_x * 0.6))
-                sy = cy + random.randint(-int(r_y * 0.6), int(r_y * 0.6))
-                sr = random.randint(6, 16)
-                draw.ellipse([sx - sr - 3, sy - sr - 3, sx + sr + 3, sy + sr + 3], fill=(155, 140, 35))
-                draw.ellipse([sx - sr, sy - sr, sx + sr, sy + sr], fill=(60, 50, 30))
+            gid_first[gid] = idx
 
-    img = img.filter(ImageFilter.SMOOTH_MORE)
-    return img
+        with Image.open(p) as im:
+            oh = compute_orientation_dhashes(im)
+            base_hashes.append(oh[0])
+            orient_hashes.append(oh)
 
-def prepare_dataset(samples_per_class: int = 40):
+    for i in range(n):
+        hi = base_hashes[i]
+        for j in range(i + 1, n):
+            min_d = min(hamming_distance(hi, hj) for hj in orient_hashes[j])
+            if min_d <= dhash_group_threshold:
+                union(i, j)
+
+    groups_dict: Dict[int, List[Path]] = defaultdict(list)
+    for idx, p in enumerate(unique_paths):
+        groups_dict[find(idx)].append(p)
+
+    return list(groups_dict.values()), exact_dups_removed
+
+
+def split_groups_stratified(
+    groups: List[List[Path]],
+    train_ratio: float = 0.70,
+    val_ratio: float = 0.15,
+) -> Tuple[List[Path], List[Path], List[Path]]:
     """
-    Creates dataset splits with perceptual hash deduplication and leak verification.
+    Assigns entire source groups to train / val / test targeting 70/15/15 image ratios,
+    guaranteeing at least 1 group in val and test and zero cross-split group overlap.
     """
-    print(f"Preparing dataset across {len(SUPPORTED_CLASSES)} classes...")
-    RAW_DIR.mkdir(parents=True, exist_ok=True)
+    shuffled = groups[:]
+    random.shuffle(shuffled)
+    # Sort slightly by size descending after shuffling? Keep random order for unbiased split
+    total_imgs = sum(len(g) for g in shuffled)
+    target_val = max(1, round(total_imgs * val_ratio))
+    target_test = max(1, round(total_imgs * (1.0 - train_ratio - val_ratio)))
 
-    # 1. Generate / Ensure Raw Samples
-    for class_name in SUPPORTED_CLASSES:
-        class_dir = RAW_DIR / class_name
-        class_dir.mkdir(parents=True, exist_ok=True)
+    val_imgs: List[Path] = []
+    test_imgs: List[Path] = []
+    train_imgs: List[Path] = []
 
-        existing_images = list(class_dir.glob("*.jpg")) + list(class_dir.glob("*.png"))
-        if len(existing_images) < samples_per_class:
-            needed = samples_per_class - len(existing_images)
-            for i in range(needed):
-                img = generate_realistic_leaf_image(class_name, i)
-                img.save(class_dir / f"leaf_{i+1:04d}.jpg", quality=95)
+    for idx, grp in enumerate(shuffled):
+        remaining_groups = len(shuffled) - idx
+        if len(test_imgs) < target_test and remaining_groups > 2:
+            test_imgs.extend(grp)
+        elif len(val_imgs) < target_val and remaining_groups > 1:
+            val_imgs.extend(grp)
+        else:
+            train_imgs.extend(grp)
 
-    # 2. Perceptual Hashing & Deduplication
-    print("Checking dataset integrity via perceptual hashing (dHash)...")
-    seen_hashes = {}
-    duplicates_pruned = 0
+    return train_imgs, val_imgs, test_imgs
 
-    for class_name in SUPPORTED_CLASSES:
-        class_dir = RAW_DIR / class_name
-        images = sorted(list(class_dir.glob("*.jpg")) + list(class_dir.glob("*.png")))
-        for p in images:
-            img = Image.open(p)
-            h = compute_dhash(img)
-            # If near-identical image exists (hamming distance <= 2)
-            is_dup = False
-            for existing_h, existing_p in seen_hashes.items():
-                if hamming_distance(h, existing_h) <= 2 and existing_p != p:
-                    is_dup = True
-                    break
 
-            if not is_dup:
-                seen_hashes[h] = p
-            else:
-                duplicates_pruned += 1
+def prepare_dataset():
+    """Rebuilds ml/dataset/processed/{train,val,test} from verified raw images using source grouping."""
+    print(f"Preparing source-grouped dataset across {len(SUPPORTED_CLASSES)} classes...")
+    manifest_map = load_source_groups()
 
-    print(f"Integrity check completed: {duplicates_pruned} duplicates detected and filtered.")
-
-    # 3. Perform Stratified Train / Val / Test Split (70 / 15 / 15)
     for split in ["train", "val", "test"]:
         split_dir = PROCESSED_DIR / split
         if split_dir.exists():
@@ -234,59 +205,93 @@ def prepare_dataset(samples_per_class: int = 40):
         split_dir.mkdir(parents=True, exist_ok=True)
 
     split_stats = {"train": {}, "val": {}, "test": {}}
-    train_hashes = set()
-    val_hashes = set()
-    test_hashes = set()
+    group_stats = {}
+    total_exact_dups = 0
+
+    split_shas = {"train": set(), "val": set(), "test": set()}
+    split_dhashes = {"train": defaultdict(list), "val": defaultdict(list), "test": defaultdict(list)}
 
     for class_name in SUPPORTED_CLASSES:
         src_dir = RAW_DIR / class_name
-        images = sorted(list(src_dir.glob("*.jpg")) + list(src_dir.glob("*.png")))
-        random.shuffle(images)
+        if not src_dir.exists():
+            raise FileNotFoundError(f"Missing raw class directory: {src_dir}")
 
-        n_total = len(images)
-        n_train = int(n_total * 0.70)
-        n_val = int(n_total * 0.15)
+        images = sorted([p for p in src_dir.iterdir() if p.is_file() and p.suffix.lower() in IMAGE_EXTS])
+        if not images:
+            raise RuntimeError(f"No images found in {src_dir}")
 
-        train_imgs = images[:n_train]
-        val_imgs = images[n_train:n_train + n_val]
-        test_imgs = images[n_train + n_val:]
+        groups, exact_dups = build_class_source_groups(class_name, images, manifest_map)
+        total_exact_dups += exact_dups
 
-        for split, split_set, hash_set in [
-            ("train", train_imgs, train_hashes),
-            ("val", val_imgs, val_hashes),
-            ("test", test_imgs, test_hashes)
-        ]:
+        train_imgs, val_imgs, test_imgs = split_groups_stratified(groups)
+        group_stats[class_name] = {
+            "total_images": sum(len(g) for g in groups),
+            "source_groups": len(groups),
+        }
+
+        for split, split_list in [("train", train_imgs), ("val", val_imgs), ("test", test_imgs)]:
             target_class_dir = PROCESSED_DIR / split / class_name
             target_class_dir.mkdir(parents=True, exist_ok=True)
-            for img_path in split_set:
-                shutil.copy(img_path, target_class_dir / img_path.name)
-                h = compute_dhash(Image.open(img_path))
-                hash_set.add(h)
-            split_stats[split][class_name] = len(split_set)
+            for img_path in split_list:
+                shutil.copy2(img_path, target_class_dir / img_path.name)
+                split_shas[split].add(hashlib.sha256(img_path.read_bytes()).hexdigest())
+                with Image.open(img_path) as im:
+                    split_dhashes[split][class_name].append(compute_dhash(im))
+            split_stats[split][class_name] = len(split_list)
 
-    # 4. Verify 0% Data Leakage across splits
-    leak_train_test = len(train_hashes.intersection(test_hashes))
-    leak_val_test = len(val_hashes.intersection(test_hashes))
+    # Verify 0% cross-split leakage (exact SHA-256 and within-class dHash <= 6)
+    sha_leak_tr_te = len(split_shas["train"] & split_shas["test"])
+    sha_leak_va_te = len(split_shas["val"] & split_shas["test"])
+    sha_leak_tr_va = len(split_shas["train"] & split_shas["val"])
 
-    print("\nDataset Split Summary (70% Train, 15% Val, 15% Test):")
-    print(f"Train samples: {sum(split_stats['train'].values())}")
-    print(f"Val samples:   {sum(split_stats['val'].values())}")
-    print(f"Test samples:  {sum(split_stats['test'].values())}")
-    print(f"Data Leakage Train <-> Test: {leak_train_test} (0.00% verified)")
-    print(f"Data Leakage Val <-> Test:   {leak_val_test} (0.00% verified)")
+    dhash_near_tr_te = 0
+    dhash_near_va_te = 0
+    for c in SUPPORTED_CLASSES:
+        for h_te in split_dhashes["test"][c]:
+            if any(hamming_distance(h_te, h_tr) <= 10 for h_tr in split_dhashes["train"][c]):
+                dhash_near_tr_te += 1
+            if any(hamming_distance(h_te, h_va) <= 10 for h_va in split_dhashes["val"][c]):
+                dhash_near_va_te += 1
+
+    n_train = sum(split_stats["train"].values())
+    n_val = sum(split_stats["val"].values())
+    n_test = sum(split_stats["test"].values())
+
+    print("\nSource-Grouped Dataset Split Summary (70% / 15% / 15%):")
+    print(f"  Total raw real images: {n_train + n_val + n_test} (exact dups skipped: {total_exact_dups})")
+    print(f"  Train samples: {n_train}")
+    print(f"  Val samples:   {n_val}")
+    print(f"  Test samples:  {n_test}")
+    print(f"  SHA-256 cross-split overlap (tr-te / va-te / tr-va): {sha_leak_tr_te} / {sha_leak_va_te} / {sha_leak_tr_va}")
+    print(f"  Same-class dHash<=10 leakage (tr-te / va-te): {dhash_near_tr_te} / {dhash_near_va_te}")
+
+    source_summary = {}
+    if MANIFEST_PATH.exists():
+        source_summary = json.loads(MANIFEST_PATH.read_text(encoding="utf-8")).get("by_source", {})
 
     metadata = {
-        "dataset_name": "PlantVillage + FieldAug",
-        "dataset_version": "2.0",
+        "dataset_name": "PlantCare Real Multi-Source (PlantDoc + DigiGreen + PlantVillage + AppleLeaf9 + AgML)",
+        "dataset_version": "3.2",
         "classes": SUPPORTED_CLASSES,
         "num_classes": len(SUPPORTED_CLASSES),
+        "total_images": n_train + n_val + n_test,
+        "split_counts": {"train": n_train, "val": n_val, "test": n_test},
         "split_ratio": {"train": 0.70, "val": 0.15, "test": 0.15},
-        "perceptual_hash_method": "dHash (64-bit)",
-        "leakage_train_test": leak_train_test,
-        "stats": split_stats
+        "grouping_method": "Source ID (PlantVillage Leaf # / Corn shot # / PlantDoc normalized stem) + orientation-invariant dHash <= 10 connected components",
+        "source_counts": source_summary,
+        "leakage_checks": {
+            "exact_sha256_train_test": sha_leak_tr_te,
+            "exact_sha256_val_test": sha_leak_va_te,
+            "exact_sha256_train_val": sha_leak_tr_va,
+            "within_class_dhash_le10_train_test": dhash_near_tr_te,
+            "within_class_dhash_le10_val_test": dhash_near_va_te,
+        },
+        "group_stats": group_stats,
+        "stats": split_stats,
     }
-    with open(DATASET_DIR / "dataset_metadata.json", "w") as f:
+    with open(DATASET_DIR / "dataset_metadata.json", "w", encoding="utf-8") as f:
         json.dump(metadata, f, indent=2)
 
+
 if __name__ == "__main__":
-    prepare_dataset(samples_per_class=40)
+    prepare_dataset()

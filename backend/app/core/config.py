@@ -42,7 +42,7 @@ class Settings(BaseSettings):
 
     # Model Calibration
     ENABLE_TEMPERATURE_CALIBRATION: bool = True
-    DEFAULT_CALIBRATION_TEMPERATURE: float = 1.15
+    DEFAULT_CALIBRATION_TEMPERATURE: float = 1.153
 
     # Image Quality & Botanical Validation Thresholds
     QUALITY_MIN_RESOLUTION: int = 150

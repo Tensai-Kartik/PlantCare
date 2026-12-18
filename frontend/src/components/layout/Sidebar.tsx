@@ -192,7 +192,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <div className="truncate pr-2">
                     <p className="font-medium text-primary-color truncate">{m.name}</p>
                     <p className="text-[10px] text-muted-color">
-                      {m.accuracy ? `${m.accuracy}% acc` : ''} • {m.latency_ms ? `${m.latency_ms}ms` : ''}
+                      {m.accuracy != null ? `${m.accuracy}% acc` : 'Legacy v1'} • {m.latency_ms != null ? `${m.latency_ms}ms` : 'N/A'}
                     </p>
                   </div>
                   {m.id === selectedModel && (

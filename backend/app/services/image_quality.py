@@ -30,11 +30,10 @@ class ImageQualityService:
         # 1. First & Foremost: Validate Plant vs. Non-Plant + Multi-leaf & Focus
         plant_val = plant_validator.validate_image(image_bytes)
 
-        # Load image with PIL and OpenCV
-        pil_image = Image.open(BytesIO(image_bytes)).convert("RGB")
-        width, height = pil_image.size
-
-        cv_img = np.array(pil_image)
+        # Load image with PIL and OpenCV and immediately release PIL image buffer
+        with BytesIO(image_bytes) as buf, Image.open(buf) as raw_image, raw_image.convert("RGB") as pil_image:
+            width, height = pil_image.size
+            cv_img = np.array(pil_image)
         gray = cv2.cvtColor(cv_img, cv2.COLOR_RGB2GRAY)
 
         # 2. Optical Quality Metrics

@@ -252,9 +252,9 @@ class PlantPresenceValidator:
         G = rgb_img[:, :, 1].astype(np.float32) / 255.0
         B = rgb_img[:, :, 2].astype(np.float32) / 255.0
 
-        # Excess Green Index: ExG = 2G - R - B (Vegetative index)
+        # Excess Green Index: ExG = 2G - R - B (requires true green dominance over R & B)
         exg = (2.0 * G) - R - B
-        exg_positive_pixels = np.sum(exg > 0.05)
+        exg_positive_pixels = np.sum((exg > 0.05) & (G > R) & (G > B))
         exg_ratio = float(exg_positive_pixels / total_pixels) if total_pixels > 0 else 0.0
 
         # Chlorophyll Green Hue Mask: HSV H in [25, 95], S in [20, 255], V in [20, 255]
@@ -564,10 +564,11 @@ class PlantPresenceValidator:
                 metrics=metrics_dict
             )
 
-        # Step 4: Botanical Tissue Confirmation (Includes Small / Distant Leaves)
+        # Step 4: Botanical Tissue Confirmation (Includes Small / Distant / Chlorotic Leaves)
         has_organic_plant_tissue = (
             (green_ratio >= 0.03 and foliage_ratio >= 0.06) or
             (exg_ratio >= 0.03 and foliage_ratio >= 0.06) or
+            (yellow_ratio >= 0.22 and green_ratio >= 0.01 and foliage_ratio >= 0.40) or
             (p_bot >= 0.15)
         )
 

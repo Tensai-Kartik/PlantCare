@@ -95,3 +95,9 @@ coverage.xml
 *.cover
 .hypothesis/
 .pytest_cache/
+*.tsbuildinfo
+
+# Curated ML Dataset Images (~1.24 GB raw+processed kept locally; manifests/metadata stay tracked)
+ml/dataset/raw/
+ml/dataset/processed/
+ml/outputs/exp_*

@@ -537,8 +537,10 @@ export const ResultView: React.FC<ResultViewProps> = ({
 
             <div className="p-3 rounded-2xl bg-surface-elevated border border-subtle">
               <span className="text-[10px] font-bold uppercase text-muted-color block mb-0.5">Model Temperature</span>
-              <span className="text-sm font-bold text-primary-color">T = {audit?.temperature_applied ?? 1.15}</span>
-              <span className="text-[10px] text-muted-color block mt-0.5">ECE: 3.8%</span>
+              <span className="text-sm font-bold text-primary-color">T = {audit?.temperature_applied ?? 1.153}</span>
+              <span className="text-[10px] text-muted-color block mt-0.5">
+                ECE: {model?.ece != null ? `${(model.ece * 100).toFixed(2)}%` : 'N/A'}
+              </span>
             </div>
           </div>
 

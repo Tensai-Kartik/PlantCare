@@ -1,4 +1,6 @@
 {
+  "dataset_name": "PlantCare Real Multi-Source (PlantDoc + DigiGreen + PlantVillage + AppleLeaf9 + AgML)",
+  "dataset_version": "3.4",
   "classes": [
     "apple_black_rot",
     "apple_cedar_apple_rust",
@@ -23,80 +25,193 @@
     "tomato_yellow_leaf_curl_virus"
   ],
   "num_classes": 21,
+  "total_images": 2009,
+  "split_counts": {
+    "train": 1405,
+    "val": 303,
+    "test": 301
+  },
   "split_ratio": {
     "train": 0.7,
     "val": 0.15,
     "test": 0.15
   },
+  "grouping_method": "Source ID (PlantVillage Leaf # / Corn shot # / PlantDoc normalized stem) + orientation-invariant dHash <= 10 connected components",
+  "source_counts": {
+    "PlantVillage (Existing Repo Subset)": 105,
+    "PlantVillage (spMohanty)": 100,
+    "PlantDoc": 1512,
+    "DigiGreen (Crop_Disease_Images)": 72,
+    "AppleLeaf9 (Frogeye leaf spot)": 60,
+    "Grapevine Leaf Disease Portugal (Project-AgML)": 40,
+    "GVLiD Grapevine Leaf Disease (Project-AgML)": 20,
+    "Maize Imagery Dataset Tanzania (Project-AgML)": 57,
+    "Potato Leaf Disease Uncontrolled Env (Project-AgML)": 43
+  },
+  "leakage_checks": {
+    "exact_sha256_train_test": 0,
+    "exact_sha256_val_test": 0,
+    "exact_sha256_train_val": 0,
+    "within_class_dhash_le10_train_test": 0,
+    "within_class_dhash_le10_val_test": 0
+  },
+  "group_stats": {
+    "apple_black_rot": {
+      "total_images": 80,
+      "source_groups": 79
+    },
+    "apple_cedar_apple_rust": {
+      "total_images": 92,
+      "source_groups": 86
+    },
+    "apple_healthy": {
+      "total_images": 96,
+      "source_groups": 94
+    },
+    "apple_scab": {
+      "total_images": 97,
+      "source_groups": 97
+    },
+    "corn_common_rust": {
+      "total_images": 120,
+      "source_groups": 120
+    },
+    "corn_healthy": {
+      "total_images": 88,
+      "source_groups": 88
+    },
+    "corn_northern_leaf_blight": {
+      "total_images": 188,
+      "source_groups": 186
+    },
+    "grape_black_rot": {
+      "total_images": 77,
+      "source_groups": 75
+    },
+    "grape_esca_black_measles": {
+      "total_images": 80,
+      "source_groups": 80
+    },
+    "grape_healthy": {
+      "total_images": 80,
+      "source_groups": 79
+    },
+    "pepper_bell_bacterial_spot": {
+      "total_images": 68,
+      "source_groups": 67
+    },
+    "pepper_bell_healthy": {
+      "total_images": 79,
+      "source_groups": 79
+    },
+    "potato_early_blight": {
+      "total_images": 100,
+      "source_groups": 99
+    },
+    "potato_healthy": {
+      "total_images": 90,
+      "source_groups": 89
+    },
+    "potato_late_blight": {
+      "total_images": 106,
+      "source_groups": 105
+    },
+    "tomato_bacterial_spot": {
+      "total_images": 88,
+      "source_groups": 88
+    },
+    "tomato_early_blight": {
+      "total_images": 82,
+      "source_groups": 82
+    },
+    "tomato_healthy": {
+      "total_images": 75,
+      "source_groups": 75
+    },
+    "tomato_late_blight": {
+      "total_images": 106,
+      "source_groups": 104
+    },
+    "tomato_septoria_leaf_spot": {
+      "total_images": 137,
+      "source_groups": 137
+    },
+    "tomato_yellow_leaf_curl_virus": {
+      "total_images": 80,
+      "source_groups": 79
+    }
+  },
   "stats": {
     "train": {
-      "apple_black_rot": 28,
-      "apple_cedar_apple_rust": 28,
-      "apple_healthy": 28,
-      "apple_scab": 28,
-      "corn_common_rust": 28,
-      "corn_healthy": 28,
-      "corn_northern_leaf_blight": 28,
-      "grape_black_rot": 28,
-      "grape_esca_black_measles": 28,
-      "grape_healthy": 28,
-      "pepper_bell_bacterial_spot": 28,
-      "pepper_bell_healthy": 28,
-      "potato_early_blight": 28,
-      "potato_healthy": 28,
-      "potato_late_blight": 28,
-      "tomato_bacterial_spot": 28,
-      "tomato_early_blight": 28,
-      "tomato_healthy": 28,
-      "tomato_late_blight": 28,
-      "tomato_septoria_leaf_spot": 28,
-      "tomato_yellow_leaf_curl_virus": 28
+      "apple_black_rot": 56,
+      "apple_cedar_apple_rust": 64,
+      "apple_healthy": 68,
+      "apple_scab": 67,
+      "corn_common_rust": 84,
+      "corn_healthy": 63,
+      "corn_northern_leaf_blight": 131,
+      "grape_black_rot": 54,
+      "grape_esca_black_measles": 56,
+      "grape_healthy": 56,
+      "pepper_bell_bacterial_spot": 46,
+      "pepper_bell_healthy": 55,
+      "potato_early_blight": 70,
+      "potato_healthy": 62,
+      "potato_late_blight": 75,
+      "tomato_bacterial_spot": 61,
+      "tomato_early_blight": 59,
+      "tomato_healthy": 53,
+      "tomato_late_blight": 74,
+      "tomato_septoria_leaf_spot": 95,
+      "tomato_yellow_leaf_curl_virus": 56
     },
     "val": {
-      "apple_black_rot": 6,
-      "apple_cedar_apple_rust": 6,
-      "apple_healthy": 6,
-      "apple_scab": 6,
-      "corn_common_rust": 6,
-      "corn_healthy": 6,
-      "corn_northern_leaf_blight": 6,
-      "grape_black_rot": 6,
-      "grape_esca_black_measles": 6,
-      "grape_healthy": 6,
-      "pepper_bell_bacterial_spot": 6,
-      "pepper_bell_healthy": 6,
-      "potato_early_blight": 6,
-      "potato_healthy": 6,
-      "potato_late_blight": 6,
-      "tomato_bacterial_spot": 6,
-      "tomato_early_blight": 6,
-      "tomato_healthy": 6,
-      "tomato_late_blight": 6,
-      "tomato_septoria_leaf_spot": 6,
-      "tomato_yellow_leaf_curl_virus": 6
+      "apple_black_rot": 12,
+      "apple_cedar_apple_rust": 14,
+      "apple_healthy": 14,
+      "apple_scab": 15,
+      "corn_common_rust": 18,
+      "corn_healthy": 13,
+      "corn_northern_leaf_blight": 28,
+      "grape_black_rot": 11,
+      "grape_esca_black_measles": 12,
+      "grape_healthy": 12,
+      "pepper_bell_bacterial_spot": 11,
+      "pepper_bell_healthy": 12,
+      "potato_early_blight": 15,
+      "potato_healthy": 14,
+      "potato_late_blight": 16,
+      "tomato_bacterial_spot": 14,
+      "tomato_early_blight": 12,
+      "tomato_healthy": 11,
+      "tomato_late_blight": 16,
+      "tomato_septoria_leaf_spot": 21,
+      "tomato_yellow_leaf_curl_virus": 12
     },
     "test": {
-      "apple_black_rot": 6,
-      "apple_cedar_apple_rust": 6,
-      "apple_healthy": 6,
-      "apple_scab": 6,
-      "corn_common_rust": 6,
-      "corn_healthy": 6,
-      "corn_northern_leaf_blight": 6,
-      "grape_black_rot": 6,
-      "grape_esca_black_measles": 6,
-      "grape_healthy": 6,
-      "pepper_bell_bacterial_spot": 6,
-      "pepper_bell_healthy": 6,
-      "potato_early_blight": 6,
-      "potato_healthy": 6,
-      "potato_late_blight": 6,
-      "tomato_bacterial_spot": 6,
-      "tomato_early_blight": 6,
-      "tomato_healthy": 6,
-      "tomato_late_blight": 6,
-      "tomato_septoria_leaf_spot": 6,
-      "tomato_yellow_leaf_curl_virus": 6
+      "apple_black_rot": 12,
+      "apple_cedar_apple_rust": 14,
+      "apple_healthy": 14,
+      "apple_scab": 15,
+      "corn_common_rust": 18,
+      "corn_healthy": 12,
+      "corn_northern_leaf_blight": 29,
+      "grape_black_rot": 12,
+      "grape_esca_black_measles": 12,
+      "grape_healthy": 12,
+      "pepper_bell_bacterial_spot": 11,
+      "pepper_bell_healthy": 12,
+      "potato_early_blight": 15,
+      "potato_healthy": 14,
+      "potato_late_blight": 15,
+      "tomato_bacterial_spot": 13,
+      "tomato_early_blight": 11,
+      "tomato_healthy": 11,
+      "tomato_late_blight": 16,
+      "tomato_septoria_leaf_spot": 21,
+      "tomato_yellow_leaf_curl_virus": 12
     }
-  }
+  },
+  "frozen_from_version": "3.3",
+  "curation_note": "v3.4 removes 17 newly audited scientific/leakage defects discovered in v3.3 train (13) and val (4) splits (2 train-val same-leaf leaks in pepper_bell_bacterial_spot plus 15 wrong-host, non-target disease, comparison-panel, and text-overlay images). External train-only PlantCity/Laizer/Shabrina additions (129 files) were ablated on validation and excluded after showing train-vs-val domain skew (-2.31% val acc). Frozen v3.3 test split (n=301) is 100% untouched."
 }

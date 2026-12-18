@@ -29,6 +29,15 @@ def export_all():
         "models": {}
     }
 
+    dataset_meta_path = PROJECT_ROOT / "dataset" / "dataset_metadata.json"
+    dataset_name = "PlantCare Real Multi-Source (PlantDoc + DigiGreen + PlantVillage + FieldNet)"
+    dataset_version = "3.2"
+    if dataset_meta_path.exists():
+        with open(dataset_meta_path, "r") as f:
+            dmeta = json.load(f)
+            dataset_name = dmeta.get("dataset_name", dataset_name)
+            dataset_version = dmeta.get("dataset_version", dataset_version)
+
     for model_name in models:
         ckpt_path = MODELS_DIR / f"{model_name}_best.pth"
         if not ckpt_path.exists():
@@ -57,23 +66,34 @@ def export_all():
             with open(eval_path, "r") as f:
                 eval_data = json.load(f)
 
+        # Load calibration report if available
+        cal_path = OUTPUTS_DIR / f"{model_name}_calibration_report.json"
+        cal_data = {}
+        if cal_path.exists():
+            with open(cal_path, "r") as f:
+                cal_data = json.load(f)
+
         registry_meta["models"][model_name] = {
             "id": model_name,
             "name": model_display_names.get(model_name, model_name),
             "architecture": model_name,
-            "version": "1.2.0",
-            "dataset": "PlantVillage + FieldAug",
-            "dataset_version": "2.0",
+            "version": "2.2.0" if eval_data else "1.2.0",
+            "dataset": dataset_name if eval_data else "Legacy synthetic v1 (not retrained on v3.4)",
+            "dataset_version": dataset_version if eval_data else "1.0",
             "file": f"{model_name}.pth",
             "img_size": checkpoint.get("img_size", 224),
             "num_classes": checkpoint["num_classes"],
             "class_count": checkpoint["num_classes"],
             "classes": checkpoint["classes"],
-            "accuracy": eval_data.get("test_accuracy", round(float(checkpoint.get("val_acc", 92.5)), 2)),
-            "weighted_f1": eval_data.get("weighted_f1_score", 0.91),
-            "latency_ms": eval_data.get("avg_inference_latency_ms", 11.5),
-            "temperature": 1.10 if model_name == "resnet18" else (1.20 if model_name == "mobilenet_v3_small" else 1.15),
-            "ece": 0.035 if model_name == "resnet18" else (0.045 if model_name == "mobilenet_v3_small" else 0.038),
+            "accuracy": eval_data.get("test_accuracy"),
+            "weighted_f1": eval_data.get("weighted_f1_score"),
+            "macro_f1": eval_data.get("macro_f1_score"),
+            "latency_ms": eval_data.get("avg_inference_latency_ms"),
+            "latency_median_ms": eval_data.get("median_inference_latency_ms"),
+            "latency_p95_ms": eval_data.get("p95_inference_latency_ms"),
+            "temperature": cal_data.get("optimal_temperature_T", 1.0),
+            "ece": cal_data.get("calibrated_ece"),
+            "raw_ece": cal_data.get("raw_ece"),
             "norm_mean": NORM_MEAN,
             "norm_std": NORM_STD
         }

@@ -4,6 +4,7 @@ Provides architecture abstraction, lazy loading, caching, runtime model switchin
 confidence calibration parameters, and multi-model consensus verification.
 """
 
+import gc
 import json
 from abc import ABC, abstractmethod
 from pathlib import Path
@@ -32,13 +33,13 @@ class BasePlantModel(ABC):
         self.classes: List[str] = metadata.get("classes", [])
         self.num_classes: int = len(self.classes)
         self.img_size: int = metadata.get("img_size", 224)
-        self.version: str = metadata.get("version", "1.2.0")
-        self.dataset: str = metadata.get("dataset", "PlantVillage + FieldAug")
-        self.dataset_version: str = metadata.get("dataset_version", "2.0")
+        self.version: str = metadata.get("version", "2.2.0")
+        self.dataset: str = metadata.get("dataset", "PlantCare Real Multi-Source (PlantDoc + DigiGreen + PlantVillage + AppleLeaf9 + AgML)")
+        self.dataset_version: str = metadata.get("dataset_version", "3.4")
         self.class_count: int = metadata.get("class_count", self.num_classes)
-        self.training_date: str = metadata.get("training_date", "2026-08-26")
+        self.training_date: str = metadata.get("training_date", "2026-12-17")
         self.temperature: float = metadata.get("temperature", settings.DEFAULT_CALIBRATION_TEMPERATURE)
-        self.ece: Optional[float] = metadata.get("ece", 0.038)
+        self.ece: Optional[float] = metadata.get("ece")
         self.norm_mean = metadata.get("norm_mean", [0.485, 0.456, 0.406])
         self.norm_std = metadata.get("norm_std", [0.229, 0.224, 0.225])
 
@@ -72,12 +73,20 @@ class BasePlantModel(ABC):
                 self.model.load_state_dict(checkpoint["model_state_dict"])
             else:
                 self.model.load_state_dict(checkpoint)
+            del checkpoint
+            gc.collect()
             print(f"Successfully loaded weights for {self.name}.")
         else:
             print(f"Warning: Model weight file {self.weight_path} not found. Running with baseline architecture.")
 
         self.model.to(self.device)
         self.model.eval()
+
+    def unload(self):
+        """Release cached PyTorch module weights to bound RSS on memory-constrained hosts."""
+        if self.model is not None:
+            self.model = None
+            gc.collect()
 
     def preprocess(self, pil_image: Image.Image) -> torch.Tensor:
         return self.transform(pil_image).unsqueeze(0).to(self.device)
@@ -95,9 +104,11 @@ class BasePlantModel(ABC):
             training_date=self.training_date,
             temperature=self.temperature,
             ece=self.ece,
-            accuracy=self.meta_dict.get("accuracy", 92.5),
-            weighted_f1=self.meta_dict.get("weighted_f1", 0.92),
-            latency_ms=self.meta_dict.get("latency_ms", 18.5),
+            accuracy=self.meta_dict.get("accuracy"),
+            weighted_f1=self.meta_dict.get("weighted_f1"),
+            latency_ms=self.meta_dict.get("latency_ms"),
+            latency_median_ms=self.meta_dict.get("latency_median_ms"),
+            latency_p95_ms=self.meta_dict.get("latency_p95_ms"),
             is_default=is_default
         )
 
@@ -179,18 +190,20 @@ class ModelRegistry:
         eff_meta = models_meta.get("efficientnet_b0", {
             "name": "EfficientNet-B0",
             "architecture": "efficientnet_b0",
-            "version": "1.2.0",
-            "dataset": "PlantVillage + FieldAug",
-            "dataset_version": "2.0",
+            "version": "2.2.0",
+            "dataset": "PlantCare Real Multi-Source (PlantDoc + DigiGreen + PlantVillage + AppleLeaf9 + AgML)",
+            "dataset_version": "3.4",
             "classes": default_classes,
             "img_size": 224,
             "class_count": 21,
-            "training_date": "2026-08-26",
-            "temperature": 1.15,
-            "ece": 0.038,
-            "accuracy": 90.48,
-            "weighted_f1": 0.8845,
-            "latency_ms": 13.03
+            "training_date": "2026-12-17",
+            "temperature": 1.153,
+            "ece": 0.0416,
+            "accuracy": 70.76,
+            "weighted_f1": 0.697,
+            "latency_ms": 34.04,
+            "latency_median_ms": 32.35,
+            "latency_p95_ms": 50.36
         })
         self.models["efficientnet_b0"] = EfficientNetB0Model(
             model_id="efficientnet_b0",
@@ -203,18 +216,20 @@ class ModelRegistry:
         mob_meta = models_meta.get("mobilenet_v3_small", {
             "name": "MobileNetV3-Small",
             "architecture": "mobilenet_v3_small",
-            "version": "1.2.0",
-            "dataset": "PlantVillage + FieldAug",
-            "dataset_version": "2.0",
+            "version": "2.2.0",
+            "dataset": "PlantCare Real Multi-Source (PlantDoc + DigiGreen + PlantVillage + AppleLeaf9 + AgML)",
+            "dataset_version": "3.4",
             "classes": default_classes,
             "img_size": 224,
             "class_count": 21,
-            "training_date": "2026-08-26",
-            "temperature": 1.20,
-            "ece": 0.045,
-            "accuracy": 77.78,
-            "weighted_f1": 0.7135,
-            "latency_ms": 1.91
+            "training_date": "2026-12-17",
+            "temperature": 1.113,
+            "ece": 0.0515,
+            "accuracy": 63.12,
+            "weighted_f1": 0.6042,
+            "latency_ms": 8.5,
+            "latency_median_ms": 7.72,
+            "latency_p95_ms": 12.99
         })
         self.models["mobilenet_v3_small"] = MobileNetV3SmallModel(
             model_id="mobilenet_v3_small",
@@ -228,17 +243,17 @@ class ModelRegistry:
             "name": "ResNet-18",
             "architecture": "resnet18",
             "version": "1.2.0",
-            "dataset": "PlantVillage + FieldAug",
-            "dataset_version": "2.0",
+            "dataset": "Legacy synthetic v1 (not retrained on v3.4)",
+            "dataset_version": "1.0",
             "classes": default_classes,
             "img_size": 224,
             "class_count": 21,
             "training_date": "2026-08-26",
-            "temperature": 1.10,
-            "ece": 0.035,
-            "accuracy": 92.86,
-            "weighted_f1": 0.9120,
-            "latency_ms": 11.45
+            "temperature": 1.0,
+            "ece": None,
+            "accuracy": None,
+            "weighted_f1": None,
+            "latency_ms": None
         })
         self.models["resnet18"] = ResNet18Model(
             model_id="resnet18",
@@ -277,6 +292,7 @@ class ModelRegistry:
         preds_list = []
 
         for m_id, model_wrapper in self.models.items():
+            was_loaded = model_wrapper.model is not None
             try:
                 model_wrapper.load()
                 tensor = model_wrapper.preprocess(pil_image)
@@ -302,6 +318,10 @@ class ModelRegistry:
                 del tensor, logits, probs
             except Exception as e:
                 print(f"Model comparison error for {m_id}: {e}")
+            finally:
+                # Keep default model warm; unload heavy secondary weights (e.g., legacy ResNet-18) after comparison
+                if not was_loaded and m_id not in {self.default_model_id, "mobilenet_v3_small"}:
+                    model_wrapper.unload()
 
         if len(entries) < 2:
             return ModelDisagreementResult(

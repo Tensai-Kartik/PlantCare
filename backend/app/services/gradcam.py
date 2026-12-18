@@ -40,24 +40,29 @@ class GradCAMService:
 
         f_handle = target_layer.register_forward_hook(forward_hook)
         b_handle = target_layer.register_full_backward_hook(backward_hook)
+        grad_input = None
+        disp_img = None
+        result_img = None
+        buf = None
 
         try:
-            # Enable gradient calculation for Grad-CAM
-            input_tensor.requires_grad_(True)
-            output = model(input_tensor)
+            # Enable gradient calculation solely on a detached input copy for Grad-CAM
+            grad_input = input_tensor.detach().clone().requires_grad_(True)
+            with torch.enable_grad():
+                output = model(grad_input)
 
-            if target_class_idx is None:
-                target_class_idx = output.argmax(dim=1).item()
+                if target_class_idx is None:
+                    target_class_idx = output.argmax(dim=1).item()
 
-            score = output[0, target_class_idx]
-            model.zero_grad()
-            score.backward(retain_graph=True)
+                score = output[0, target_class_idx]
+                model.zero_grad(set_to_none=True)
+                score.backward()
 
             if not gradients or not activations:
                 return None
 
-            grad = gradients[0].cpu().data.numpy()[0]  # [C, H, W]
-            act = activations[0].cpu().data.numpy()[0]   # [C, H, W]
+            grad = gradients[0].detach().cpu().numpy()[0]  # [C, H, W]
+            act = activations[0].detach().cpu().numpy()[0]   # [C, H, W]
 
             # Global average pooling of gradients
             weights = np.mean(grad, axis=(1, 2))  # [C]
@@ -107,5 +112,16 @@ class GradCAMService:
         finally:
             f_handle.remove()
             b_handle.remove()
+            activations.clear()
+            gradients.clear()
+            model.zero_grad(set_to_none=True)
+            if grad_input is not None:
+                del grad_input
+            if disp_img is not None:
+                disp_img.close()
+            if result_img is not None:
+                result_img.close()
+            if buf is not None:
+                buf.close()
 
 gradcam_service = GradCAMService()

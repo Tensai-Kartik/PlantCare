@@ -19,6 +19,6 @@ services:
       - key: GEMINI_VISION_MODE
         value: always
       - key: FRONTEND_URL
-        value: https://plantcare.vercel.app
+        value: https://plantcare-inky.vercel.app
       - key: GEMINI_API_KEY
         sync: false

@@ -33,12 +33,10 @@ def synthesize_real_world_variation(img: Image.Image, scenario: str) -> Image.Im
     np_img = np.array(img, dtype=float)
 
     if scenario == "harsh_sunlight":
-        # Glare on top-left + high contrast
-        glare = np.zeros((h, w, 3), dtype=float)
-        for y in range(h):
-            for x in range(w):
-                dist = np.sqrt(x**2 + y**2)
-                glare[y, x] = max(0, 180 - dist * 0.5)
+        # Glare on top-left + high contrast (vectorized)
+        yy, xx = np.ogrid[:h, :w]
+        dist = np.sqrt(xx**2 + yy**2)
+        glare = np.maximum(0.0, 180.0 - dist * 0.5)[:, :, None]
         np_img = np.clip(np_img * 1.2 + glare * 0.4, 0, 255)
         res = Image.fromarray(np_img.astype(np.uint8))
         return ImageEnhance.Contrast(res).enhance(1.25)
@@ -52,19 +50,15 @@ def synthesize_real_world_variation(img: Image.Image, scenario: str) -> Image.Im
         return ImageEnhance.Brightness(res).enhance(0.7)
 
     elif scenario == "soil_background_clutter":
-        # Brown soil background texture
+        # Brown soil background texture (vectorized)
         soil_bg = np.random.randint(60, 100, (h, w, 3), dtype=np.uint8)
         soil_bg[:, :, 0] = np.clip(soil_bg[:, :, 0] * 1.4, 0, 255) # more reddish brown
         soil_bg[:, :, 2] = np.clip(soil_bg[:, :, 2] * 0.6, 0, 255)
         # Blend outside leaf circle
         cx, cy = w // 2, h // 2
         r = int(min(w, h) * 0.40)
-        mask = np.zeros((h, w), dtype=float)
-        for y in range(h):
-            for x in range(w):
-                if (x - cx)**2 + (y - cy)**2 < r**2:
-                    mask[y, x] = 1.0
-        mask = np.expand_dims(mask, axis=2)
+        yy, xx = np.ogrid[:h, :w]
+        mask = (((xx - cx)**2 + (yy - cy)**2) < r**2).astype(float)[:, :, None]
         blended = np_img * mask + soil_bg * (1.0 - mask)
         return Image.fromarray(np.clip(blended, 0, 255).astype(np.uint8))
 

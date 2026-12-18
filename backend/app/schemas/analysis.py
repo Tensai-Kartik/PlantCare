@@ -63,17 +63,19 @@ class ModelMetadata(BaseModel):
     id: str
     name: str
     architecture: str
-    version: str = "1.0.0"
-    dataset: str = "PlantVillage + FieldAug"
-    dataset_version: str = "2.0"
+    version: str = "2.2.0"
+    dataset: str = "PlantCare Real Multi-Source (PlantDoc + DigiGreen + PlantVillage + AppleLeaf9 + AgML)"
+    dataset_version: str = "3.4"
     image_size: int = 224
     class_count: int = 21
-    training_date: str = "2026-08-26"
-    temperature: float = 1.15
-    ece: Optional[float] = 0.038
+    training_date: str = "2026-12-17"
+    temperature: float = 1.153
+    ece: Optional[float] = 0.0416
     accuracy: Optional[float] = None
     weighted_f1: Optional[float] = None
     latency_ms: Optional[float] = None
+    latency_median_ms: Optional[float] = None
+    latency_p95_ms: Optional[float] = None
     is_default: bool = False
 
 class ModelListResponse(BaseModel):

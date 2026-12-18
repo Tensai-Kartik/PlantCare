@@ -13,7 +13,7 @@ import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader
 from torchvision import datasets, transforms
-from scipy.optimize import minimize
+from scipy.optimize import minimize_scalar
 
 from train import build_model, NORM_MEAN, NORM_STD
 
@@ -64,11 +64,10 @@ def optimize_temperature(logits: torch.Tensor, labels: torch.Tensor) -> float:
     """
     Optimizes temperature T using Negative Log-Likelihood (NLL) on validation set.
     """
-    logits_np = logits.numpy()
+    logits_np = logits.numpy().astype(np.float64)
     labels_np = labels.numpy()
 
-    def nll_loss(t):
-        temp = t[0]
+    def nll_loss(temp: float) -> float:
         scaled = logits_np / temp
         # Subtract max for numerical stability
         exp_scaled = np.exp(scaled - np.max(scaled, axis=1, keepdims=True))
@@ -76,10 +75,10 @@ def optimize_temperature(logits: torch.Tensor, labels: torch.Tensor) -> float:
         # NLL loss
         p_target = probs[np.arange(len(labels_np)), labels_np]
         loss = -np.mean(np.log(np.clip(p_target, 1e-12, 1.0)))
-        return loss
+        return float(loss)
 
-    res = minimize(nll_loss, x0=[1.1], bounds=[(0.1, 5.0)], method='L-BFGS-B')
-    best_temp = float(res.x[0])
+    res = minimize_scalar(nll_loss, bounds=(0.1, 5.0), method="bounded")
+    best_temp = float(res.x)
     return round(best_temp, 3)
 
 def run_calibration_evaluation(model_name: str = "efficientnet_b0"):
@@ -154,6 +153,9 @@ def run_calibration_evaluation(model_name: str = "efficientnet_b0"):
     cal_ece, cal_bins = compute_ece(cal_confs, cal_preds, test_labels_np)
 
     accuracy = float(np.mean(raw_preds == test_labels_np) * 100.0)
+    onehot_targets = np.eye(num_classes)[test_labels_np]
+    raw_brier = float(np.mean(np.sum((raw_probs - onehot_targets) ** 2, axis=1)))
+    cal_brier = float(np.mean(np.sum((calibrated_probs - onehot_targets) ** 2, axis=1)))
 
     report = {
         "model_name": model_name,
@@ -165,6 +167,8 @@ def run_calibration_evaluation(model_name: str = "efficientnet_b0"):
         "calibrated_ece": cal_ece,
         "calibrated_ece_percent": round(cal_ece * 100.0, 2),
         "ece_reduction_percent": round(((raw_ece - cal_ece) / (raw_ece + 1e-8)) * 100.0, 2),
+        "raw_brier_score": round(raw_brier, 4),
+        "calibrated_brier_score": round(cal_brier, 4),
         "raw_reliability_diagram_bins": raw_bins,
         "calibrated_reliability_diagram_bins": cal_bins
     }

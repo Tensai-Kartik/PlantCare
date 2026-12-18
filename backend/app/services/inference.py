@@ -62,6 +62,7 @@ class InferenceService:
 
         # Out-of-Domain Guardrail: Halt if image is verified as non-plant
         if not quality_result.is_plant:
+            selected_wrapper = model_registry.get_model(model_id)
             total_end = time.perf_counter()
             total_ms = (total_end - total_start) * 1000.0
             
@@ -77,8 +78,8 @@ class InferenceService:
 
             audit = PredictionAudit(
                 request_id=req_id,
-                model_id=model_id or model_registry.default_model_id,
-                model_version="1.2.0",
+                model_id=selected_wrapper.model_id,
+                model_version=selected_wrapper.version,
                 prediction_state="non_plant",
                 raw_confidence=0.0,
                 calibrated_confidence=0.0,
@@ -121,103 +122,119 @@ class InferenceService:
                 timestamp=datetime.utcnow().isoformat() + "Z"
             )
 
-        # Stage 2: Preprocessing
-        prep_start = time.perf_counter()
-        pil_image = Image.open(BytesIO(image_bytes)).convert("RGB")
-        model_wrapper = model_registry.get_model(model_id)
-        input_tensor = model_wrapper.preprocess(pil_image)
-        prep_end = time.perf_counter()
-        preprocessing_ms = (prep_end - prep_start) * 1000.0
+        # Stages 2-6: Preprocessing, Inference, Grad-CAM, and Model Comparison with deterministic resource cleanup
+        pil_image = None
+        input_tensor = None
+        logits = None
+        raw_probs = None
+        calibrated_probs = None
+        top_probs = None
+        top_indices = None
+        raw_top_probs = None
 
-        # Stage 3: Forward Pass & Temperature Calibration
-        inf_start = time.perf_counter()
-        model_wrapper.model.eval()
-        with torch.no_grad():
-            logits = model_wrapper.model(input_tensor)
-
-        # Apply Temperature Scaling for Calibrated Confidence
-        temp = model_wrapper.temperature if settings.ENABLE_TEMPERATURE_CALIBRATION else 1.0
-        raw_probs, calibrated_probs = calibration_service.calibrate_logits(logits, temperature=temp)
-        inf_end = time.perf_counter()
-        inference_ms = (inf_end - inf_start) * 1000.0
-
-        # Top Candidates Computation
-        classes = model_wrapper.classes
-        top_k = min(5, len(classes))
-        top_probs, top_indices = torch.topk(calibrated_probs, top_k)
-        raw_top_probs, _ = torch.topk(raw_probs, top_k)
-
-        top_class_idx = top_indices[0].item()
-        calibrated_top_prob = top_probs[0].item()
-        raw_top_prob = raw_top_probs[0].item()
-        top_class_id = classes[top_class_idx]
-
-        # Uncertainty Metrics: Shannon Entropy & Top-1 vs Top-2 Margin
-        entropy = calibration_service.compute_entropy(calibrated_probs)
-        top_margin = calibration_service.compute_top_margin(calibrated_probs)
-
-        # 5-State Decision Classification
-        pred_state, conf_level, status_msg = calibration_service.categorize_prediction_state(
-            calibrated_prob=calibrated_top_prob,
-            raw_prob=raw_top_prob,
-            entropy=entropy,
-            top_margin=top_margin,
-            num_classes=len(classes),
-            is_plant=True
-        )
-
-        # Build Top Candidates List
-        candidates: List[CandidatePrediction] = []
-        for i in range(top_k):
-            idx = top_indices[i].item()
-            c_prob = top_probs[i].item()
-            r_prob = raw_probs[idx].item()
-            c_id = classes[idx]
-            plant_name = c_id.split("_")[0].capitalize()
-            candidates.append(CandidatePrediction(
-                class_id=c_id,
-                name=c_id.replace("_", " ").title(),
-                plant=plant_name,
-                probability=round(r_prob, 4),
-                calibrated_probability=round(c_prob, 4),
-                probability_percent=round(c_prob * 100.0, 1)
-            ))
-
-        # Stage 4: Disease Knowledge Retrieval (Local DB)
-        lookup_start = time.perf_counter()
-        disease_info = disease_service.get_by_id(top_class_id)
-        is_healthy = disease_info.is_healthy if disease_info else ("healthy" in top_class_id.lower())
-        lookup_end = time.perf_counter()
-        lookup_ms = (lookup_end - lookup_start) * 1000.0
-
-        # Stage 5: Grad-CAM Heatmap Generation
-        gradcam_start = time.perf_counter()
-        gradcam_b64 = None
-        gradcam_status = "generated"
         try:
-            target_layer = model_wrapper.get_target_layer_for_gradcam()
-            gradcam_b64 = gradcam_service.generate_gradcam(
-                model=model_wrapper.model,
-                target_layer=target_layer,
-                input_tensor=input_tensor.clone(),
-                raw_pil_image=pil_image,
-                target_class_idx=top_class_idx
-            )
-            if not gradcam_b64:
-                gradcam_status = "generation_failed"
-        except Exception as e:
-            print(f"Grad-CAM execution exception: {e}")
-            gradcam_status = f"error: {str(e)[:50]}"
-        gradcam_end = time.perf_counter()
-        gradcam_ms = (gradcam_end - gradcam_start) * 1000.0
+            # Stage 2: Preprocessing
+            prep_start = time.perf_counter()
+            with BytesIO(image_bytes) as raw_buf, Image.open(raw_buf) as raw_img:
+                pil_image = raw_img.convert("RGB")
+            model_wrapper = model_registry.get_model(model_id)
+            input_tensor = model_wrapper.preprocess(pil_image)
+            prep_end = time.perf_counter()
+            preprocessing_ms = (prep_end - prep_start) * 1000.0
 
-        # Stage 6: Simultaneous Multi-Model Ensemble Comparison
-        comparison_result = None
-        if enable_model_comparison:
+            # Stage 3: Forward Pass & Temperature Calibration
+            inf_start = time.perf_counter()
+            model_wrapper.model.eval()
+            with torch.no_grad():
+                logits = model_wrapper.model(input_tensor)
+
+            # Apply Temperature Scaling for Calibrated Confidence
+            temp = model_wrapper.temperature if settings.ENABLE_TEMPERATURE_CALIBRATION else 1.0
+            raw_probs, calibrated_probs = calibration_service.calibrate_logits(logits, temperature=temp)
+            inf_end = time.perf_counter()
+            inference_ms = (inf_end - inf_start) * 1000.0
+
+            # Top Candidates Computation
+            classes = model_wrapper.classes
+            top_k = min(5, len(classes))
+            top_probs, top_indices = torch.topk(calibrated_probs, top_k)
+            raw_top_probs, _ = torch.topk(raw_probs, top_k)
+
+            top_class_idx = top_indices[0].item()
+            calibrated_top_prob = top_probs[0].item()
+            raw_top_prob = raw_top_probs[0].item()
+            top_class_id = classes[top_class_idx]
+
+            # Uncertainty Metrics: Shannon Entropy & Top-1 vs Top-2 Margin
+            entropy = calibration_service.compute_entropy(calibrated_probs)
+            top_margin = calibration_service.compute_top_margin(calibrated_probs)
+
+            # 5-State Decision Classification
+            pred_state, conf_level, status_msg = calibration_service.categorize_prediction_state(
+                calibrated_prob=calibrated_top_prob,
+                raw_prob=raw_top_prob,
+                entropy=entropy,
+                top_margin=top_margin,
+                num_classes=len(classes),
+                is_plant=True
+            )
+
+            # Build Top Candidates List
+            candidates: List[CandidatePrediction] = []
+            for i in range(top_k):
+                idx = top_indices[i].item()
+                c_prob = top_probs[i].item()
+                r_prob = raw_probs[idx].item()
+                c_id = classes[idx]
+                plant_name = c_id.split("_")[0].capitalize()
+                candidates.append(CandidatePrediction(
+                    class_id=c_id,
+                    name=c_id.replace("_", " ").title(),
+                    plant=plant_name,
+                    probability=round(r_prob, 4),
+                    calibrated_probability=round(c_prob, 4),
+                    probability_percent=round(c_prob * 100.0, 1)
+                ))
+
+            # Stage 4: Disease Knowledge Retrieval (Local DB)
+            lookup_start = time.perf_counter()
+            disease_info = disease_service.get_by_id(top_class_id)
+            is_healthy = disease_info.is_healthy if disease_info else ("healthy" in top_class_id.lower())
+            lookup_end = time.perf_counter()
+            lookup_ms = (lookup_end - lookup_start) * 1000.0
+
+            # Stage 5: Grad-CAM Heatmap Generation
+            gradcam_start = time.perf_counter()
+            gradcam_b64 = None
+            gradcam_status = "generated"
             try:
-                comparison_result = model_registry.run_model_comparison(pil_image)
+                target_layer = model_wrapper.get_target_layer_for_gradcam()
+                gradcam_b64 = gradcam_service.generate_gradcam(
+                    model=model_wrapper.model,
+                    target_layer=target_layer,
+                    input_tensor=input_tensor,
+                    raw_pil_image=pil_image,
+                    target_class_idx=top_class_idx
+                )
+                if not gradcam_b64:
+                    gradcam_status = "generation_failed"
             except Exception as e:
-                print(f"Multi-model comparison exception: {e}")
+                print(f"Grad-CAM execution exception: {e}")
+                gradcam_status = f"error: {str(e)[:50]}"
+            gradcam_end = time.perf_counter()
+            gradcam_ms = (gradcam_end - gradcam_start) * 1000.0
+
+            # Stage 6: Simultaneous Multi-Model Ensemble Comparison
+            comparison_result = None
+            if enable_model_comparison:
+                try:
+                    comparison_result = model_registry.run_model_comparison(pil_image)
+                except Exception as e:
+                    print(f"Multi-model comparison exception: {e}")
+        finally:
+            if pil_image is not None:
+                pil_image.close()
+            del input_tensor, logits, raw_probs, calibrated_probs, top_probs, top_indices, raw_top_probs
 
         # Stage 7: Simultaneous Gemini Multimodal AI Vision Cross-Verification
         gemini_start = time.perf_counter()

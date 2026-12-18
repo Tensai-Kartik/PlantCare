@@ -99,14 +99,36 @@ def validate_image_payload(content: bytes) -> bytes:
             detail=f"File size exceeds {MAX_FILE_SIZE_BYTES // (1024*1024)} MB limit."
         )
     try:
-        img = Image.open(BytesIO(content))
-        img.verify()
+        with BytesIO(content) as buf, Image.open(buf) as img:
+            img.verify()
         return content
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Unable to decode image format. Please upload a valid JPG, PNG, or WEBP photo. ({str(e)})"
         )
+
+
+async def read_validated_upload(file: UploadFile) -> bytes:
+    """Stream-read uploaded image within MAX_FILE_SIZE_BYTES and always close the upload handle."""
+    chunks: list[bytes] = []
+    total = 0
+    chunk_size = 1024 * 1024
+    try:
+        while True:
+            chunk = await file.read(chunk_size)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > MAX_FILE_SIZE_BYTES:
+                raise HTTPException(
+                    status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                    detail=f"File size exceeds {MAX_FILE_SIZE_BYTES // (1024*1024)} MB limit."
+                )
+            chunks.append(chunk)
+    finally:
+        await file.close()
+    return validate_image_payload(b"".join(chunks))
 
 @router.api_route("/health", methods=["GET", "HEAD"], summary="Health Check")
 async def health_check():
@@ -136,8 +158,7 @@ async def check_image_suitability(
             detail="Rate limit exceeded. Please wait a moment before sending more requests."
         )
 
-    content = await file.read()
-    validate_image_payload(content)
+    content = await read_validated_upload(file)
 
     try:
         return image_quality_service.evaluate_image(content)
@@ -163,8 +184,7 @@ async def analyze_plant_leaf(
             detail="Rate limit exceeded. Please wait a moment before analyzing more images."
         )
 
-    content = await file.read()
-    validate_image_payload(content)
+    content = await read_validated_upload(file)
 
     async with inference_semaphore:
         try:
@@ -193,14 +213,14 @@ async def compare_models_endpoint(
             detail="Rate limit exceeded."
         )
 
-    content = await file.read()
-    validate_image_payload(content)
+    content = await read_validated_upload(file)
 
-    try:
-        pil_image = Image.open(BytesIO(content)).convert("RGB")
-        return model_registry.run_model_comparison(pil_image)
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Comparison error: {str(e)}")
+    async with inference_semaphore:
+        try:
+            with BytesIO(content) as buf, Image.open(buf) as raw_img, raw_img.convert("RGB") as pil_image:
+                return model_registry.run_model_comparison(pil_image)
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"Comparison error: {str(e)}")
 
 @router.get("/examples", response_model=List[ExampleLeaf], summary="Get Curated Example Leaf Images")
 async def get_examples():
@@ -208,13 +228,24 @@ async def get_examples():
 
 @router.post("/analyze-example/{example_id}", response_model=AnalysisResponse, summary="Analyze Built-in Example")
 async def analyze_example(
+    request: Request,
     example_id: str,
     model_id: Optional[str] = Query(None),
     enable_model_comparison: bool = Query(True)
 ):
+    client_ip = request.client.host if request.client else "127.0.0.1"
+    if not await rate_limiter.check(client_ip):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Rate limit exceeded. Please wait a moment before analyzing more images."
+        )
+
+    if not example_id.replace("_", "").isalnum():
+        raise HTTPException(status_code=400, detail="Invalid example identifier.")
+
     sample_path = settings.STATIC_DIR / "examples" / f"{example_id}.jpg"
     if not sample_path.exists():
-        sample_path = settings.BASE_DIR.parent / "ml" / "dataset" / "raw" / example_id / "leaf_0001.jpg"
+        sample_path = settings.STATIC_DIR.parent.parent / "ml" / "dataset" / "raw" / example_id / "leaf_0001.jpg"
 
     if not sample_path.exists():
         raise HTTPException(status_code=404, detail=f"Example '{example_id}' not found.")
@@ -223,11 +254,18 @@ async def analyze_example(
         content = f.read()
 
     async with inference_semaphore:
-        return inference_service.run_analysis(
-            image_bytes=content,
-            model_id=model_id,
-            enable_model_comparison=enable_model_comparison
-        )
+        try:
+            return inference_service.run_analysis(
+                image_bytes=content,
+                model_id=model_id,
+                enable_model_comparison=enable_model_comparison
+            )
+        except Exception as e:
+            print(f"Example analysis error: {e}")
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"Example analysis error: {str(e)}"
+            )
 
 @router.get("/diseases", response_model=DiseaseListResponse, summary="Search and Filter Disease Knowledge Base")
 async def list_diseases(
