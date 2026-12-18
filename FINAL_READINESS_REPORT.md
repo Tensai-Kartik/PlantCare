@@ -74,24 +74,31 @@ All strategy ablations were conducted using `MobileNetV3-Small` strictly on **`v
 
 ## 5. Verification Status: Local vs Live Production Deployment
 
-### Locally Verified (`PlantCare/` Workspace — Post-Final Edit)
-- **Weight & Metadata Consistency Audit (`audit_full_consistency.py`):** Verified `360` EfficientNet-B0 tensors (`0.0` diff, `T=1.153`, `v2.2.0`, `ds_ver=3.4`), `244` MobileNetV3-Small tensors (`0.0` diff, `T=1.113`), frozen test count `n=301`, and preserved `v3.2` candidate (`ml/models/candidates/mobilenet_v3_small_v32.pth`).
-- **Default Backend Test Suite (`cd backend; python test_backend.py`):** **PASSED 100% (`exit code 0`)** under default `ENABLE_IMAGENET_VALIDATOR=false`.
-- **Lifecycle, Error Handling, Switching & Concurrency (`test_release_lifecycle.py`):** Verified `UploadFile` closure on valid/`400`/`413` uploads, isolated `InMemoryRateLimiter` `429` enforcement, `/health` & `/api/health`, `CORS` preflight, model switching (`efficientnet_b0`, `mobilenet_v3_small`, `resnet18`, invalid fallback), `/api/examples`, `/api/analyze-example/{id}` (`200` + `404`), `non_plant` `model_version="2.2.0"`, simulated `500` recovery, and `6` concurrent async `/api/analyze` calls with Grad-CAM + comparison (`net_traced_delta < 25 KB`, `5.40 MB` peak traced memory).
-- **Frontend Production Build (`cd frontend; npm run build`):** **PASSED (`exit code 0`)**, `tsc -b && vite build` (`1833` modules, `dist/index.html` + hashed JS/CSS).
-- **Markdown Link Verification (`check_md_links.py`):** **PASSED (`92/92` valid local links across `8` markdown files, `0` broken)**.
+### GitHub Release & Repository State
+- **GitHub Remote (`origin`):** `https://github.com/Tensai-Kartik/PlantCare` (`main` branch, fast-forward push with no history rewrite).
+- **Release Commit (`v3.4` / `v2.2.0`):** [`40e8fbe8ce0fcfe8ac8afebd16c73c8292164cf4`](https://github.com/Tensai-Kartik/PlantCare/commit/40e8fbe8ce0fcfe8ac8afebd16c73c8292164cf4) (`e701e10..40e8fbe`), containing source code, `v2.2.0` weights, preserved `v3.2` MobileNet candidate, provenance manifests (`dataset_metadata.json`, `source_manifest.json`), evaluation reports, and documentation (`0` secrets, `ml/dataset/raw/` + `ml/dataset/processed/` `1.24 GB` preserved locally and excluded via `.gitignore`).
 
-### Live Production Deployment Verification (Confirmed URLs — Blockers Identified)
-- **Confirmed URLs Probed:**
-  - Backend (Render): `https://plantcare-yppi.onrender.com`
-  - Frontend (Vercel): `https://plantcare-inky.vercel.app/`
-- **Render Backend Probe Results (`probe_live_backend.py` & `probe_live_fast.py`):**
-  - **Reachability, CORS & Validation:** `GET /health` (`200`, `27.96 s` cold start / `1.07 s` warm), `GET /api/health` (`200`, `316–596 ms`), `GET /api/examples` (`200`, `323.8 ms`), `OPTIONS /api/analyze` (`Origin: https://plantcare-inky.vercel.app` → `200`, `access-control-allow-origin: *`), `POST /api/quality-check` (`200`, `561.4 ms`), `POST /api/analyze` error handlers (`400` empty `1.42 s`, `400` corrupt `1.76 s`, `413` >10 MB `33.15–73.02 s`), isolated `mobilenet_v3_small` (`200`, `1.94 s`), and isolated invalid model fallback (`200`, fell back to `efficientnet_b0`, `3.06 s`).
-  - **Blocker 1 — Stale Deployed Version (`v1.2.0`, Failed Smoke Tests #2 & #3):** Live `GET /api/models` still returns **`version="1.2.0"`, `dataset_version="2.0"`, `temperature=1.15`, `accuracy=90.48`** (legacy synthetic checkpoint) rather than **`v2.2.0` / `v3.4` (`T=1.153`, `70.76%`)**. Consequently, Smoke Test #3 (`POST /api/analyze-example/tomato_early_blight`) returned `200` but **misclassified Tomato Early Blight as `potato_late_blight` (`17.1%`, `plant_unsupported_condition`)** (`v2.2.0` locally predicts Tomato Early Blight at `99.5%`, `known_high`).
-  - **Blocker 2 — Transient `502` / `503` Worker Crash Under Multi-Model Burst:** In `probe_live_backend.py`, calling `/api/analyze-example/tomato_early_blight?enable_model_comparison=true` loaded all 3 checkpoints simultaneously (`425.9 MB` local RSS → exceeds Render's `512 MB` Free Tier headroom), triggering **`502` on request #10** (`analyze_invalid_fallback`) followed by **`503` on #11–12** during Render container restart. *(Fixed locally via `unload()` in `model_registry.py`, reducing local post-comparison RSS to `384.6 MB`, pending redeploy.)*
-- **Vercel Frontend Browser Check (`https://plantcare-inky.vercel.app/`):**
-  - **Blocker 3 — Chrome DevTools Blocked:** Browser automation could not attach to inspect `https://plantcare-inky.vercel.app/` (`DevToolsActivePort` missing; Chrome remote debugging inactive at `chrome://inspect/#remote-debugging`). Live React/Vite delivery, console logs, network requests to `plantcare-yppi.onrender.com`, UI upload/example workflow, and model switching remain unverified in a live browser.
-- **GitHub Release & Push Status:** **NOT PUSHED (`origin/main` unchanged).** Push was withheld per release gate because live endpoints are still running stale `v1.2.0`, hit a `502/503` worker restart before the `model_registry.py` RSS fix was deployed, and live browser verification of Vercel is blocked.
+### Locally Verified (`PlantCare/` Workspace — Pre-Release Suite on `40e8fbe`)
+- **Weight & Metadata Consistency Audit (`audit_full_consistency.py`):** **PASSED (`exit code 0`)** — `360` EfficientNet-B0 tensors (`0.0` diff, `T=1.153`, `v2.2.0`, `ds_ver=3.4`), `244` MobileNetV3-Small tensors (`0.0` diff, `T=1.113`), frozen test count `n=301`, and preserved `v3.2` candidate (`ml/models/candidates/mobilenet_v3_small_v32.pth`).
+- **Dataset Independence Audit (`audit_independence.py`):** **PASSED (`exit code 0`)** — `2,009` manifest/processed files (`0` PlantDoc within/cross-class stems, `0` unmapped PV groups, `0` cross-split `dHash <= 10`, `0` cross-class `dHash <= 4`).
+- **Default Backend Test Suite (`cd backend; python test_backend.py`):** **PASSED 100% (`exit code 0`)** under default `ENABLE_IMAGENET_VALIDATOR=false` (`Tomato Early Blight` `99.5%`, `known_high`, `T=1.153`).
+- **Lifecycle, Cleanup & Concurrency (`test_release_lifecycle.py`):** **PASSED (`exit code 0`)** — verified `UploadFile` closure across valid/`400`/`413`, isolated `InMemoryRateLimiter` `429` enforcement, `/health` & `/api/health`, `CORS` preflight, model switching + invalid fallback, `non_plant` `model_version="2.2.0"`, `500` handler, and `6` concurrent async `/api/analyze` requests (`net_traced_delta=24.8 KB`, `peak_traced=5.40 MB`; local RSS after multi-model comparison with `resnet18` unload: `384.6 MB` vs `425.9 MB` prior).
+- **Frontend Production Build (`cd frontend; npm run build`):** **PASSED (`exit code 0`)**, `tsc -b && vite build` (`1833` modules in `2.72 s`).
+- **Markdown Link Verification (`check_md_links.py`):** **PASSED (`96/96` valid local links across `8` files, `0` broken)**.
+
+### Live Production Deployment Verification (Post-Deploy of `40e8fbe`)
+- **Render Backend (`https://plantcare-yppi.onrender.com`) — DEPLOYED & VERIFIED:**
+  - Rolled out commit `40e8fbe` cleanly on poll #10 (`v2.2.0` / dataset `3.4`).
+  - **Smoke Test 1 (`GET /health` & `GET /api/health`):** **PASSED** (`200`, `323.6 ms` / `303.8 ms`, `default_model="efficientnet_b0"`, `calibration_enabled=true`).
+  - **Smoke Test 2 (`GET /api/models`):** **PASSED** (`200`, `308.9 ms`) — `default="efficientnet_b0"` (`version="2.2.0"`, `dataset_version="3.4"`, `temperature=1.153`, `ece=0.0416`, `accuracy=70.76`, `weighted_f1=0.697`, `latency_ms=34.04`, `is_default=true`); `mobilenet_v3_small` (`version="2.2.0"`, `dataset_version="3.4"`, `temperature=1.113`, `ece=0.0515`, `accuracy=63.12`); `resnet18` (`version="1.2.0"`, `dataset_version="1.0"`, legacy `null` metrics).
+  - **Smoke Test 3 (`POST /api/analyze-example/tomato_early_blight?enable_model_comparison=true`):** **PASSED** (`200`, `7,777.3 ms`) — `is_plant=true`, `prediction.class_id="tomato_early_blight"`, `confidence_percent=99.5%` (`state="known_high"`, `T=1.153`), populated `disease` DB record, `gradcam_heatmap_base64` (`len=22067`), `comparison.agreement_status="AGREED"` (`efficientnet_b0 99.5%`, `mobilenet_v3_small 97.8%`, `resnet18 28.8%`), `audit.model_version="2.2.0"`.
+  - **Smoke Test 4, Model Switching & CORS (`POST /api/analyze`, `OPTIONS /api/analyze`, `/api/quality-check`, `/api/examples`):** **PASSED** — `CORS` preflight (`Origin: https://plantcare-inky.vercel.app` → `200`, `access-control-allow-origin: *`), `/api/examples` (`200`), `/api/quality-check` (`200`, `suitability_score=100.0`), `mobilenet_v3_small` switch (`200`, `666.7 ms`, `T=1.113`), `invalid_model_xyz` fallback (`200`, `5,769.9 ms`, resolved to `efficientnet_b0`), empty payload (`400`, `319.0 ms`), corrupt payload (`400`, `731.2 ms`), oversize `>10 MB` payload (`413`, `34,701.3 ms`).
+  - **Memory-Unloading Regression Check Under Multi-Model Burst:** Executed `3` full multi-model comparison `/api/analyze` + `/api/analyze-example` requests sequentially (`7.78 s`, `6.03 s`, `5.77 s`) followed by `400`/`413` checks and `GET /api/health` (`200`, `306.1 ms`) — **zero `502`/`503` worker crashes** (eliminating the pre-release multi-model OOM restart).
+- **Vercel Frontend (`https://plantcare-inky.vercel.app/`) — HTTP/ASSETS VERIFIED (BROWSER INTERACTION UNVERIFIED):**
+  - `GET https://plantcare-inky.vercel.app/` → **200** (`870.3 ms`, serves Vite SPA HTML `PlantCare — AI Plant Disease Detection & Care Guidance`).
+  - Assets: `/assets/index-uxeEp83k.js` (`200`, `373,301` bytes), `/assets/index-CMYtXyPR.css` (`200`, `73,286` bytes), `/examples/tomato_early_blight.jpg` (`200`, `18,261` bytes).
+  - Compiled JS bundle contains `https://plantcare-yppi.onrender.com/api` (no `localhost` fallback references in production API URL) and `v2.2.0` / `70.76%` / `T=1.153` / `34.04 ms` metadata.
+  - **Browser-Level Unverified Scope:** Interactive Chrome DevTools verification (`chrome://inspect/#remote-debugging`) remained unavailable (`DevToolsActivePort` missing), so live DOM rendering, console logs during React interaction, and browser UI drag/drop click events were not directly observed in Chrome.
 
 ---
 
@@ -102,16 +109,12 @@ All strategy ablations were conducted using `MobileNetV3-Small` strictly on **`v
 - **Deployment Steps:**
   1. **Backend (Render via [`render.yaml`](render.yaml)):** Deploy `backend/` (`pip install --no-cache-dir -r requirements.txt`; `uvicorn app.main:app --host 0.0.0.0 --port $PORT`; health check `/api/health`) with `DEFAULT_MODEL=efficientnet_b0`, `FRONTEND_URL=https://plantcare-inky.vercel.app`, and optional `GEMINI_API_KEY`.
   2. **Frontend (Vercel via [`frontend/vercel.json`](frontend/vercel.json)):** Deploy `frontend/` (`npm run build` → `dist/`) with `VITE_API_URL=https://plantcare-yppi.onrender.com/api`.
-- **Live Smoke Tests:**
-  1. `GET https://plantcare-yppi.onrender.com/api/health` → `200`, `default_model="efficientnet_b0"`, `calibration_enabled=true`.
-  2. `GET https://plantcare-yppi.onrender.com/api/models` → lists `efficientnet_b0` (`version="2.2.0"`, `dataset_version="3.4"`, `temperature=1.153`) with `is_default=true`.
-  3. `POST https://plantcare-yppi.onrender.com/api/analyze-example/tomato_early_blight` → `200`, `is_plant=true`, `prediction.class_id="tomato_early_blight"`, non-empty `gradcam_heatmap_base64`, `disease` object populated.
-  4. `POST https://plantcare-yppi.onrender.com/api/analyze` → `400` on empty/corrupt bytes, `413` above `10 MB`, `200` on a leaf photo.
+- **Live Smoke Tests:** **4 / 4 PASSED against `https://plantcare-yppi.onrender.com` on commit `40e8fbe`.**
 - **Rollback Instructions:**
-  1. **Platform Rollback:** Re-promote the previous healthy Render backend deploy and Vercel frontend deployment.
-  2. **Runtime Model Rollback:** Switch `DEFAULT_MODEL=mobilenet_v3_small` for instant fallback, or re-export [`ml/models/candidates/mobilenet_v3_small_v32.pth`](ml/models/candidates/mobilenet_v3_small_v32.pth) / prior commit `backend/model_weights/` + [`backend/model_weights/model_metadata.json`](backend/model_weights/model_metadata.json) and restart Uvicorn.
+  1. **Platform Rollback:** Re-promote previous commit (`e701e10`) on Render backend and Vercel frontend if needed.
+  2. **Runtime Model Rollback:** Switch `DEFAULT_MODEL=mobilenet_v3_small` for instant fallback, or re-export [`ml/models/candidates/mobilenet_v3_small_v32.pth`](ml/models/candidates/mobilenet_v3_small_v32.pth) / prior `backend/model_weights/` + [`backend/model_weights/model_metadata.json`](backend/model_weights/model_metadata.json) and restart Uvicorn.
 
-### Remaining Limitations & Actions Required to Push
-1. **Deploy-Push Sequencing:** Review & commit the clean local `v3.4 / v2.2.0` changes and push to `origin/main` so Render auto-deploys `v2.2.0` weights + the `model_registry.py` memory fix (replacing stale live `v1.2.0`), OR confirm whether you want `main` pushed first to trigger Render/Vercel redeployment.
-2. **Browser Verification:** Enable Chrome remote debugging (`chrome://inspect/#remote-debugging`) to verify `https://plantcare-inky.vercel.app/` end-to-end after deployment.
-3. **Model & Benchmark Scope:** `MobileNetV3-Small v3.4` (`63.12%` test) remains secondary to `EfficientNet-B0 v3.4` (`70.76%` test, `4.16%` ECE); `tomato_bacterial_spot` (`61` train) and `potato_early_blight` (`70` train) remain sample-constrained; `resnet18` (`v1.2.0`) remains un-retrained; `threshold_validation_report.json` predates `v3.0`–`v3.4`; live `429` tripping was not stress-triggered against the production IP (verified locally on isolated limiter).
+### Remaining Limitations & Follow-Up
+1. **Interactive Browser UI Check:** Re-run the `browser` check against `https://plantcare-inky.vercel.app/` once Chrome remote debugging (`chrome://inspect/#remote-debugging`) is active to verify zero runtime console errors and end-to-end UI clicks in Chrome.
+2. **Model & Dataset Scope:** `MobileNetV3-Small v3.4` (`63.12%` test) remains secondary to `EfficientNet-B0 v3.4` (`70.76%` test, `4.16%` ECE); `tomato_bacterial_spot` (`61` train) and `potato_early_blight` (`70` train) remain sample-constrained; `resnet18` (`v1.2.0`) remains un-retrained (`null` metrics); `threshold_validation_report.json` predates `v3.0`–`v3.4`.
+3. **Production Rate Limit (`429`) & Gemini Live Key:** Isolated `InMemoryRateLimiter` `429` enforcement was verified locally rather than flooding the production IP (`gemini_status="curated_synthesis"`, `powered_by_gemini=false` observed live cleanly).
