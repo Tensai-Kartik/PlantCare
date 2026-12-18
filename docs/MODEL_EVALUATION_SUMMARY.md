@@ -135,6 +135,28 @@ Both architectures were trained from ImageNet pretrained weights via [`ml/script
 
 ---
 
+## 8. Calibration Reliability & Preserved `v3.2` MobileNet Candidate
+
+Across all frozen test predictions (`n = 301`), temperature scaling on `processed/val` cuts both Expected Calibration Error (ECE) and multi-class Brier score:
+
+- **EfficientNet-B0 (`v3.4`, `T = 1.153`) High-Confidence Calibrated Bins ([`ml/outputs/efficientnet_b0_calibration_report.json`](../ml/outputs/efficientnet_b0_calibration_report.json)):**
+  - `[0.50–0.60]` (`n = 22`): accuracy `0.5909`, mean confidence `0.5597` (`gap = 0.0312`)
+  - `[0.60–0.70]` (`n = 31`): accuracy `0.5806`, mean confidence `0.6596` (`gap = 0.0789`)
+  - `[0.70–0.80]` (`n = 36`): accuracy `0.7778`, mean confidence `0.7535` (`gap = 0.0243`)
+  - `[0.80–0.90]` (`n = 52`): accuracy `0.8269`, mean confidence `0.8638` (`gap = 0.0369`)
+  - `[0.90–1.00]` (`n = 101`): accuracy `0.9307`, mean confidence `0.9481` (`gap = 0.0174`)
+- **Preserved `MobileNetV3-Small v3.2` Candidate:** Archived untouched at [`ml/models/candidates/mobilenet_v3_small_v32.pth`](../ml/models/candidates/mobilenet_v3_small_v32.pth) with its evaluation & calibration JSONs in [`ml/outputs/candidates/`](../ml/outputs/candidates/) (`65.78%` frozen test accuracy, `0.6473` weighted F1, `T = 1.520`, `6.27%` calibrated ECE, Brier `0.5077 → 0.4697`) as a compact comparison baseline.
+
+---
+
+## 9. Production Release & Live Deployment Record (`v2.2.0` / `v3.4`)
+
+- **GitHub `main` Release Commit:** [`40e8fbe8ce0fcfe8ac8afebd16c73c8292164cf4`](https://github.com/Tensai-Kartik/PlantCare/commit/40e8fbe8ce0fcfe8ac8afebd16c73c8292164cf4)
+- **Confirmed Render Backend (`https://plantcare-yppi.onrender.com`):** Deployed `v2.2.0` / dataset `3.4` (`default_model = "efficientnet_b0"`, `T = 1.153`, `70.76%` test acc). Verified `/health` (`200`), `/api/health` (`200`), `/api/models` (`200`, `v2.2.0`), `OPTIONS /api/analyze` CORS (`200`, `access-control-allow-origin: *`), `/api/quality-check` (`200`), `/api/analyze-example/tomato_early_blight?enable_model_comparison=true` (`200`, `99.5%`, `known_high`, Grad-CAM & `AGREED` consensus), model switching (`mobilenet_v3_small` `T = 1.113`, `invalid_model_xyz` fallback), upload limits (`400` empty/corrupt, `413` >10 MB), and `3` consecutive multi-model comparison bursts with secondary `resnet18` weight unloading and **0 `502`/`503` worker crashes**.
+- **Confirmed Vercel Frontend (`https://plantcare-inky.vercel.app/`):** HTTP `200` on Vite SPA HTML and assets (`/assets/index-uxeEp83k.js`, `/assets/index-CMYtXyPR.css`, `/examples/tomato_early_blight.jpg`); compiled JS bundle confirmed targeting `https://plantcare-yppi.onrender.com/api` with `v2.2.0` / `70.76%` / `T = 1.153` metadata. *(Interactive Chrome DevTools inspection remained unavailable on the verification host because Chrome remote debugging `DevToolsActivePort` was not active.)*
+
+---
+
 ## Unresolved / Caveat Items
 
 1. **Remaining Solanaceae Field Confusion**: While `EfficientNet-B0 (v3.4)` improved `tomato_early_blight` (`+0.1212` → `0.4545`) and `potato_late_blight` (`+0.0690` → `0.4138`), `tomato_bacterial_spot` (`0.2857` EffNet-B0; `0.1333` MobileNet) and `potato_early_blight` (`0.3333`) remain constrained by `61–70` clean training samples and lesion similarity to Septoria/Late Blight.

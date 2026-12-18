@@ -24,7 +24,7 @@ This document defines the strict, transparent preprocessing pipeline utilized du
                     ┌─────────────────────────┐
                     │ Multi-Signal Validator  │
                     │ • Bio-Pigment Masks     │
-                    │ • MobileNetV3 Semantics │
+                    │ • Opt. ImageNet Filter  │
                     │ • Straight Edge Density │
                     │ • Multi-Leaf Clustered  │
                     └────────────┬────────────┘
@@ -39,7 +39,7 @@ This document defines the strict, transparent preprocessing pipeline utilized du
                     ┌─────────────────────────┐
                     │ Geometric Normalization │
                     │ • Resize to (224, 224)  │
-                    │   (Bilinear / Lanczos)  │
+                    │   (Bilinear)            │
                     └────────────┬────────────┘
                                  │
                                  ▼
@@ -71,7 +71,7 @@ To eliminate training-serving skew, the validation transforms during training an
 | Parameter | Value | Rationale |
 | :--- | :--- | :--- |
 | **Input Channels** | 3 (RGB) | Standard 3-channel optical color space |
-| **Target Resolution** | $224 \times 224$ px | Optimal trade-off between lesion resolution and CPU latency (<15 ms) |
+| **Target Resolution** | $224 \times 224$ px | Balance of lesion detail and single-thread CPU latency (~`37.5 ms` EffNet-B0 / ~`8.9 ms` MobNetV3-S interleaved) |
 | **Interpolation** | Bilinear (`PIL.Image.BILINEAR`) | Smooth gradient retention across leaf margins |
 | **Tensor Scaling** | $[0.0, 1.0]$ | Standard PyTorch float tensor representation |
 | **Normalization Mean** | `[0.485, 0.456, 0.406]` | ImageNet standard channel mean |
@@ -85,12 +85,16 @@ Before deep neural inference, multi-spectral vegetative indexes are computed on 
 
 1. **Excess Green Index (ExG)**:
    $$\text{ExG} = 2G - R - B$$
-   Isolates active chlorophyll reflectance against neutral background soils.
+   Requires true green channel dominance ($G > R$ and $G > B$) in normalized luminance checks (with chlorotic fallback when yellow $\ge 0.22$, green $\ge 0.01$, and foliage $\ge 0.40$).
 
-2. **Chlorotic / Senescent Tissue Mask**:
-   $$\text{HSV Range: } H \in [10, 25], S \in [25, 255], V \in [25, 255]$$
+2. **Chlorophyll Green Mask**:
+   $$\text{HSV Range: } H \in [25, 95], S \in [20, 255], V \in [20, 255]$$
+   Isolates healthy green leaf canopy regions.
+
+3. **Carotenoid / Chlorotic Tissue Mask**:
+   $$\text{HSV Range: } H \in [15, 28], S \in [30, 255], V \in [40, 255]$$
    Isolates yellowing viral and nutrient deficiency symptoms.
 
-3. **Necrotic / Rust Tissue Mask**:
-   $$\text{HSV Range: } H \in [0, 16] \cup [165, 180], S \in [18, 255], V \in [18, 200]$$
+4. **Necrosis / Rust Lesion Mask**:
+   $$\text{HSV Range: } H \in [0, 18] \cup [165, 180], S \in [25, 255], V \in [20, 200]$$
    Isolates dark fungal blight and rust pustules.

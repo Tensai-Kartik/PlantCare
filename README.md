@@ -89,7 +89,7 @@ Thresholds in [`backend/app/core/config.py`](backend/app/core/config.py) and [`b
 | **`plant_unsupported_condition`** | $H(p) \ge 2.45$ **or** ($P_{\text{cal}} < 0.30$ and $\Delta < 0.08$) | Flags unindexed plant condition + general care advice | `0.0571` recall (`2/35`) and `0.2222` precision on synthetic OOD cohort (`n=35`) |
 | **`non_plant`** | Botanical presence validator returns `is_plant = false` | Halts disease prediction; returns detected subject feedback | `1.0000` recall (`40/40`) on synthetic non-plant drawings; `2.38%` false rejection (`3/90` diseases, `6/35` OOD) |
 
-> **Validation Limitations ([`ml/outputs/threshold_validation_report.json`](ml/outputs/threshold_validation_report.json)):** These threshold validation metrics were benchmarked prior to the `v3.0`–`v3.2` real-dataset retrains on synthetic OOD plant textures, synthetic non-plant drawings, and simulated degradations—not diverse real-world agricultural photography. In that benchmark, the overall false acceptance rate across ambiguous/OOD plant inputs was **`28.0%`**, and `33/35` synthetic unsupported plant conditions were not routed to `plant_unsupported_condition`.
+> **Validation Limitations ([`ml/outputs/threshold_validation_report.json`](ml/outputs/threshold_validation_report.json)):** These threshold validation metrics were benchmarked prior to the `v3.0`–`v3.4` real-dataset retrains on synthetic OOD plant textures, synthetic non-plant drawings, and simulated degradations—not diverse real-world agricultural photography. In that benchmark, the overall false acceptance rate across ambiguous/OOD plant inputs was **`28.0%`**, and `33/35` synthetic unsupported plant conditions were not routed to `plant_unsupported_condition`.
 
 ### Non-Plant Rejection Coverage
 Non-plant guardrail claims are scoped strictly to what has been tested in the repository:
@@ -218,9 +218,9 @@ PlantCare/
 │   ├── package.json
 │   └── vercel.json
 ├── ml/
-│   ├── dataset/                           # raw/, processed/{train,val,test}, dataset_metadata.json
-│   ├── models/                            # Training checkpoints (*_best.pth)
-│   ├── outputs/                           # Evaluation, calibration, robustness & threshold JSONs
+│   ├── dataset/                           # dataset_metadata.json, source_manifest.json (local raw/processed ignored)
+│   ├── models/                            # Training checkpoints (*_best.pth) & candidates/mobilenet_v3_small_v32.pth
+│   ├── outputs/                           # Evaluation, calibration, robustness, threshold & candidates/ JSONs
 │   └── scripts/                           # prepare_data.py, train.py, evaluate.py, calibrate.py, export_model.py, etc.
 ├── render.yaml                            # Render backend deployment blueprint
 └── README.md
@@ -293,10 +293,7 @@ Routes are mounted under `/api` (and also at root so `/health` works directly fo
 - **Pinned Production Artifacts**:
   - **Default Model**: `efficientnet_b0` (`v2.2.0`, dataset `v3.4`, `backend/model_weights/efficientnet_b0.pth` matching `ml/models/efficientnet_b0_best.pth`, `T=1.153`, `70.76%` test accuracy, `4.16%` calibrated ECE).
   - **Preserved Candidate**: `MobileNetV3-Small v3.2` preserved in [`ml/models/candidates/mobilenet_v3_small_v32.pth`](ml/models/candidates/mobilenet_v3_small_v32.pth) (`65.78%` test accuracy, `T=1.520`); live runtime comparison slot uses `mobilenet_v3_small` `v2.2.0` (`63.12%` test accuracy, `T=1.113`). See [`docs/MODEL_EVALUATION_SUMMARY.md`](docs/MODEL_EVALUATION_SUMMARY.md).
-- **Pre-Deploy Gates (Local Verified)**:
-  1. `cd backend && python test_backend.py` (default config) and API lifecycle/concurrency checks.
-  2. `cd frontend && npm run build` (`tsc -b && vite build`).
-  3. Cross-check weight SHA/tensor parity and markdown links ([`docs/MODEL_EVALUATION_SUMMARY.md`](docs/MODEL_EVALUATION_SUMMARY.md)).
+- **Live Deployment Verification (`40e8fbe`)**: Render (`https://plantcare-yppi.onrender.com`) and Vercel (`https://plantcare-inky.vercel.app/`) are deployed on `v2.2.0` / `v3.4` with all backend smoke tests passing; compiled Vite bundle targets Render (`https://plantcare-yppi.onrender.com/api`) cleanly (interactive Chrome DOM check unverified locally while Chrome remote debugging is disabled). See [`docs/MODEL_EVALUATION_SUMMARY.md`](docs/MODEL_EVALUATION_SUMMARY.md#9-production-release--live-deployment-record-v220--v34).
 - **Post-Deploy Smoke Tests**:
   1. `GET /api/health` returns `status="healthy"`, `default_model="efficientnet_b0"`, `calibration_enabled=true`.
   2. `GET /api/models` lists `efficientnet_b0` (`version="2.2.0"`, `dataset_version="3.4"`, `temperature=1.153`) as default.
